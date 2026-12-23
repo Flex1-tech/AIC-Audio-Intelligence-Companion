@@ -665,8 +665,8 @@ def recommend_playlist(
     # Calcule le vecteur moyen des likés
     mean_vector = l2_normalize(np.mean(np.stack(liked_vectors), axis=0))
 
-    # Construit la liste de tous les fichiers avec leurs vecteurs
-    candidates = [{"file_path": path, "vector": all_vectors[path]} for path in path_dict.keys()]
+    # Fichiers avec leurs vecteurs ; ceux qui sont absents du disque ou illisibles sont écartés
+    candidates = [{"file_path": path, "vector": all_vectors[path]} for path in path_dict if path in all_vectors]
 
     # Applique MMR pour classer TOUS les fichiers
     ranked = mmr_ranking(mean_vector, candidates, lambda_param=lambda_mmr)
