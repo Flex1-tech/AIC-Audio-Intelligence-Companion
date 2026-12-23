@@ -37,3 +37,4 @@ class MusicLibrary:
 
     def clear(self) -> None:
         self.tracks.clear()
+        self.folder_paths.clear()

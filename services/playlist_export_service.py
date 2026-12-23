@@ -83,9 +83,11 @@ class PlaylistExportService:
         folder_str = custom_folder or app_state.session.get_effective_export_folder()
         target_dir = Path(folder_str)
 
+        used_fallback = False
         try:
             target_dir.mkdir(parents=True, exist_ok=True)
         except Exception:
+            used_fallback = True
             # Fallback vers le dossier par défaut si le dossier personnalisé est inaccessible
             target_dir = get_default_playlist_dir()
             target_dir.mkdir(parents=True, exist_ok=True)
@@ -99,7 +101,8 @@ class PlaylistExportService:
             make_m3u(playlist_paths, str(full_path))
             app_state.session.last_generated_playlist_path = str(full_path)
 
-            if persist_as_default:
+            # Un repli ponctuel (disque débranché…) ne doit pas remplacer le réglage de l'utilisateur
+            if persist_as_default and not used_fallback:
                 app_state.session.export_folder_path = str(target_dir)
 
             app_state.notify()
