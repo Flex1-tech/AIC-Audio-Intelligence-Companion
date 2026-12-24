@@ -1,6 +1,5 @@
 import flet as ft
 from domain.track import Track
-from ui.design_system.colors import ObsidianColors
 from ui.design_system.spacing import Radii, Spacing
 
 
@@ -26,7 +25,7 @@ class TrackItem(ft.Container):
             on_click=self._handle_like,
         )
 
-        self._note_icon = ft.Icon(ft.Icons.MUSIC_NOTE, size=20)
+        self._note_icon = ft.Icon(ft.Icons.MUSIC_NOTE, size=20, color=ft.Colors.ON_SURFACE_VARIANT)
         self._name_text = ft.Text(
             size=14,
             weight=ft.FontWeight.W_500,
@@ -113,7 +112,8 @@ class TrackItem(ft.Container):
             ),
             padding=ft.Padding.symmetric(horizontal=Spacing.MD, vertical=Spacing.SM),
             border_radius=Radii.MD,
-            bgcolor=ft.Colors.SURFACE_CONTAINER,  # = SURFACE_DARK via ColorScheme
+            bgcolor=ft.Colors.SURFACE_CONTAINER,
+            border=ft.Border.all(1, ft.Colors.OUTLINE),
             height=self.HEIGHT,
             on_click=self._handle_like,
         )
@@ -127,11 +127,9 @@ class TrackItem(ft.Container):
         self._size_text.value = track.formatted_size
         self._format_text.value = track.audio_format or "AUDIO"
         self._hash_text.value = track.short_hash
-        self._note_icon.color = ObsidianColors.PRIMARY if liked else ft.Colors.ON_SURFACE_VARIANT
         self.like_button.icon = ft.Icons.FAVORITE if liked else ft.Icons.FAVORITE_BORDER
-        self.like_button.icon_color = ObsidianColors.HEART_RED if liked else ft.Colors.ON_SURFACE_VARIANT
+        self.like_button.icon_color = ft.Colors.SECONDARY if liked else ft.Colors.ON_SURFACE_VARIANT
         self.like_button.tooltip = "Morceau liké" if liked else "Liker ce morceau"
-        self.border = ft.Border.all(1, ObsidianColors.PRIMARY if liked else ft.Colors.OUTLINE)
 
     def _handle_like(self, e=None):
         if self.on_like:

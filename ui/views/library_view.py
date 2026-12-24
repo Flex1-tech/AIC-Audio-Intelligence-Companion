@@ -1,6 +1,6 @@
 import flet as ft
-from ui.design_system.colors import ObsidianColors
 from ui.design_system.spacing import Radii, Spacing
+from ui.components.buttons import secondary_button
 from ui.components.track_list import TrackList
 from core.state import app_state
 
@@ -31,32 +31,15 @@ class LibraryView(ft.Container):
         self.on_explore_track = on_explore_track
 
         # ── Boutons d'import (références stockées pour les désactiver) ───────
-        self._btn_files = ft.FilledButton(
-            content=ft.Row(
-                [
-                    ft.Icon(ft.Icons.AUDIO_FILE, size=16, color=ObsidianColors.ON_PRIMARY),
-                    ft.Text(
-                        "Parcourir Fichiers",
-                        size=12,
-                        weight=ft.FontWeight.BOLD,
-                        color=ObsidianColors.ON_PRIMARY,
-                    ),
-                ],
-                spacing=6,
-            ),
-            style=ft.ButtonStyle(bgcolor=ObsidianColors.PRIMARY, mouse_cursor=ft.MouseCursor.CLICK),
+        self._btn_files = secondary_button(
+            "Parcourir Fichiers",
+            icon=ft.Icons.AUDIO_FILE,
             on_click=lambda e: (e.page.run_task(self.on_pick_files) if self.on_pick_files else None),
         )
 
-        self._btn_folder = ft.OutlinedButton(
-            content=ft.Row(
-                [
-                    ft.Icon(ft.Icons.FOLDER_OPEN, size=16),
-                    ft.Text("Scanner un Dossier", size=12),
-                ],
-                spacing=6,
-            ),
-            style=ft.ButtonStyle(mouse_cursor=ft.MouseCursor.CLICK),
+        self._btn_folder = secondary_button(
+            "Scanner un Dossier",
+            icon=ft.Icons.FOLDER_OPEN,
             on_click=lambda e: (e.page.run_task(self.on_pick_folder) if self.on_pick_folder else None),
         )
 
@@ -70,7 +53,7 @@ class LibraryView(ft.Container):
             width=20,
             height=20,
             stroke_width=2.5,
-            color=ObsidianColors.PRIMARY,  # brand — explicit
+            color=ft.Colors.SECONDARY,
         )
         self._loader_row = ft.Row(
             [self._loader_ring, self._loader_text],
@@ -86,7 +69,7 @@ class LibraryView(ft.Container):
                     ft.Icon(
                         ft.Icons.CLOUD_UPLOAD_OUTLINED,
                         size=34,
-                        color=ObsidianColors.PRIMARY,  # brand — explicit
+                        color=ft.Colors.ON_SURFACE_VARIANT,
                     ),
                     ft.Text(
                         "Bibliothèque Musicale AIC",
@@ -120,19 +103,21 @@ class LibraryView(ft.Container):
         self.search_entry = ft.TextField(
             hint_text="Rechercher par nom de fichier...",
             prefix_icon=ft.Icons.SEARCH,
-            focused_border_color=ObsidianColors.PRIMARY,
             text_size=13,
             height=40,
             content_padding=10,
             expand=True,
+            border_color=ft.Colors.OUTLINE,
+            focused_border_color=ft.Colors.PRIMARY,
             on_change=self._handle_search_change,
         )
 
         self.filter_chip = ft.Chip(
             label=ft.Text("Likés uniquement", size=12),
-            leading=ft.Icon(ft.Icons.FAVORITE, size=14, color=ObsidianColors.HEART_RED),
+            leading=ft.Icon(ft.Icons.FAVORITE, size=14, color=ft.Colors.SECONDARY),
             selected=app_state.session.filter_liked_only,
-            selected_color=ObsidianColors.PRIMARY_GLOW,
+            selected_color=ft.Colors.PRIMARY_CONTAINER,
+            show_checkmark=False,
             on_select=self._handle_filter_toggle,
         )
 
@@ -143,7 +128,7 @@ class LibraryView(ft.Container):
                     ft.Icon(
                         ft.Icons.MUSIC_OFF_OUTLINED,
                         size=48,
-                        color=ObsidianColors.TEXT_DISABLED,
+                        color=ft.Colors.ON_SURFACE_VARIANT,
                     ),
                     ft.Text(
                         "Aucun morceau dans la bibliothèque",
@@ -204,13 +189,6 @@ class LibraryView(ft.Container):
         self._btn_files.disabled = disabled
         self._btn_folder.disabled = disabled
 
-        cursor = (
-            ft.MouseCursor.WAIT
-            if loading
-            else (ft.MouseCursor.FORBIDDEN if app_state.is_processing else ft.MouseCursor.CLICK)
-        )
-        self._btn_files.style.mouse_cursor = cursor
-        self._btn_folder.style.mouse_cursor = cursor
         self._loader_row.visible = loading
         try:
             self._btn_files.update()

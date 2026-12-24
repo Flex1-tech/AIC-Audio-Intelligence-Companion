@@ -1,5 +1,5 @@
 import flet as ft
-from ui.design_system.colors import ObsidianColors
+from ui.components.buttons import secondary_button
 from ui.design_system.spacing import Radii, Spacing
 from core.state import app_state
 from core.version import COPYRIGHT, LICENSE_NAME, __version__
@@ -16,31 +16,25 @@ class SettingsView(ft.Container):
         self.vlc_path_input = ft.TextField(
             value=app_state.session.vlc_custom_path,
             hint_text="Chemin d'accès vers vlc.exe (détection automatique par défaut)",
-            focused_border_color=ObsidianColors.PRIMARY,
             text_size=13,
             expand=True,
+            border_color=ft.Colors.OUTLINE,
+            focused_border_color=ft.Colors.PRIMARY,
             on_change=self._handle_vlc_path_change,
         )
 
         self.export_folder_input = ft.TextField(
             value=app_state.session.get_effective_export_folder(),
             hint_text="Dossier d'exportation des playlists .m3u8",
-            focused_border_color=ObsidianColors.PRIMARY,
             text_size=13,
             expand=True,
+            border_color=ft.Colors.OUTLINE,
+            focused_border_color=ft.Colors.PRIMARY,
             on_change=self._handle_export_folder_change,
         )
 
-        self.browse_export_btn = ft.OutlinedButton(
-            content=ft.Row(
-                [
-                    ft.Icon(ft.Icons.FOLDER_OPEN, size=16),
-                    ft.Text("Parcourir..."),
-                ],
-                spacing=6,
-            ),
-            style=ft.ButtonStyle(mouse_cursor=ft.MouseCursor.CLICK),
-            on_click=self._handle_browse_export,
+        self.browse_export_btn = secondary_button(
+            "Parcourir...", icon=ft.Icons.FOLDER_OPEN, on_click=self._handle_browse_export
         )
 
         super().__init__(
@@ -141,7 +135,7 @@ class SettingsView(ft.Container):
                                 ft.Text(
                                     "Mode de fonctionnement : 100% Local & Souverain.",
                                     size=12,
-                                    color=ObsidianColors.SUCCESS,
+                                    color=ft.Colors.TERTIARY,
                                 ),
                             ],
                             spacing=6,

@@ -110,7 +110,7 @@ def main(page: ft.Page):
             style=ft.ButtonStyle(
                 color={
                     ft.ControlState.DEFAULT: ObsidianColors.TEXT_SECONDARY,
-                    ft.ControlState.HOVERED: ObsidianColors.PRIMARY,
+                    ft.ControlState.HOVERED: ObsidianColors.ORANGE,
                 }
             ),
         )
@@ -119,7 +119,7 @@ def main(page: ft.Page):
     replay_btn = ft.IconButton(
         icon=ft.Icons.REFRESH,
         tooltip="Relancer l'animation",
-        icon_color=ObsidianColors.PRIMARY,
+        icon_color=ObsidianColors.ORANGE,
         on_click=on_replay_click,
     )
 
@@ -130,7 +130,7 @@ def main(page: ft.Page):
                     "SPLASH LAB:",
                     size=11,
                     weight=ft.FontWeight.BOLD,
-                    color=ObsidianColors.PRIMARY,
+                    color=ObsidianColors.ORANGE,
                 ),
                 ft.Row(buttons, spacing=4, scroll=ft.ScrollMode.AUTO),
                 replay_btn,
