@@ -23,6 +23,8 @@ from shutil import which
 
 import fleep
 
+AUDIO_EXTENSIONS = {".mp3", ".m4a", ".aac", ".flac", ".wav", ".ogg", ".oga", ".opus", ".wma", ".aif", ".aiff"}
+
 
 def get_media_type(filepath):
     """Retourne 'audio', 'video' ou None selon le contenu du fichier."""
@@ -42,7 +44,14 @@ def get_media_type(filepath):
 
 
 def is_audio_file(filepath):
-    """Retourne True si le fichier est reconnu comme audio ou vidéo par fleep."""
+    """
+    Premier tri rapide avant ffprobe, qui reste seul juge de la validité du contenu.
+
+    Une extension audio connue suffit : la signature des premiers octets rate des fichiers
+    valides (MP3 sans étiquette ID3, certains M4A). fleep ne sert que pour les autres extensions.
+    """
+    if Path(filepath).suffix.lower() in AUDIO_EXTENSIONS:
+        return True
     with open(filepath, "rb") as file:
         info = fleep.get(file.read(128))
     # Certains fichiers audio peuvent être classés comme vidéo
@@ -72,7 +81,7 @@ def is_valid_media(filepath):
                 "-select_streams",
                 "a:0",
                 "-show_entries",
-                "stream=codec_type",
+                "stream=codec_type,sample_rate",
                 "-of",
                 "default=noprint_wrappers=1:nokey=1",
                 filepath,
@@ -80,7 +89,9 @@ def is_valid_media(filepath):
         )
         if result.returncode != 0:
             return False
-        return result.stdout.strip().lower() == b"audio"
+        # Un fichier rempli de zéros est annoncé comme "mp3", mais avec une fréquence nulle.
+        fields = result.stdout.lower().split()
+        return fields[:1] == [b"audio"] and fields[1:2] != [b"0"]
     except Exception:
         return True
 
