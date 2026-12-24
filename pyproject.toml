@@ -7,7 +7,7 @@
 
 [project]
 name            = "aic-audio-intelligence-companion"
-version         = "2.1.0"
+version         = "2.1.1"
 description     = "AIC - Moteur de recommandation musicale 100% local propulsé par ONNX, LanceDB et Flet."
 readme          = "README.md"
 license         = { text = "PolyForm Noncommercial 1.0.0" }
@@ -54,7 +54,7 @@ line-length = 120
 managed = true
 
 [tool.flet]
-build_number   = 1
+build_number   = 2
 product        = "AIC — Audio Intelligence Companion"
 company        = "Flex1 Tech"
 copyright      = "Copyright © 2026 Flex1 Tech"
@@ -81,6 +81,7 @@ exclude = [
     "MusicRecommenderDB",
     "README.md",
     "RELEASE_NOTES_v2.1.0.md",
+    "RELEASE_NOTES_v2.1.1.md",
     "__pycache__",
     "data",
     "dist_pkg",

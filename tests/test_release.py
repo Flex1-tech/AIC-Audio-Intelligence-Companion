@@ -120,6 +120,12 @@ def test_libraries_keep_their_sources_and_get_precompiled(tmp_path, monkeypatch,
 def test_uninstall_never_wipes_the_install_folder():
     script = (ROOT / "installer" / "AIC.iss").read_text(encoding="utf-8")
     assert not re.search(r"^\[UninstallDelete\]", script, re.MULTILINE)
+    # Sinon l'ordre d'effacement enregistré par la v2.1.0 survit à la mise à jour.
+    assert re.search(r"^UninstallLogMode=overwrite", script, re.MULTILINE)
+
+
+def test_release_notes_exist_for_this_version():
+    assert (ROOT / f"RELEASE_NOTES_v{__version__}.md").is_file()
 
 
 @pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="FFmpeg absent")

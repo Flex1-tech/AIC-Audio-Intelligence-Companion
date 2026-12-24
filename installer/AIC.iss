@@ -51,6 +51,10 @@ AllowNoIcons=yes
 ; Conditions d'utilisation, à accepter avant l'installation
 LicenseFile={#SourcePath}\..\LICENSE
 
+; Le journal de la v2.1.0 contient l'ordre d'effacer tout {app}. Par défaut (append), il serait conservé
+; après la mise à jour, et la désinstallation effacerait encore les fichiers personnels.
+UninstallLogMode=overwrite
+
 ; Sortie
 OutputDir={#SourcePath}\{#OutputDir}
 OutputBaseFilename=AIC-Setup-{#MyAppVersion}
@@ -149,8 +153,18 @@ Filename: "{app}\{#MyAppExeName}"; \
 ; si l'utilisateur a choisi un dossier existant. %APPDATA%\AIC (données utilisateur) est conservé.
 ; ---------------------------------------------------------------------------
 [Code]
+var
+  Upgrading: Boolean;
+
+// Calculé une seule fois, avant toute suppression : [InstallDelete] efface les fichiers testés ici.
+procedure CurStepChanged(CurStep: TSetupStep);
+begin
+  if CurStep = ssInstall then
+    Upgrading := FileExists(ExpandConstant('{app}\{#MyAppExeName}')) and
+                 DirExists(ExpandConstant('{app}\site-packages\flet'));
+end;
+
 function IsUpgrade: Boolean;
 begin
-  Result := FileExists(ExpandConstant('{app}\{#MyAppExeName}')) and
-            DirExists(ExpandConstant('{app}\site-packages\flet'));
+  Result := Upgrading;
 end;

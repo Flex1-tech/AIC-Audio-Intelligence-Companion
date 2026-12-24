@@ -265,15 +265,23 @@ jobs:
           New-Item -ItemType Directory -Path (Split-Path $personal) -Force | Out-Null
           Set-Content $personal "fichier personnel"
 
-          function Install-Aic {
-            $p = Start-Process $setup -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/DIR=`"$dir`"" -Wait -PassThru
+          # Vraie mise à jour : la version publiée, puis celle-ci par-dessus
+          $old = "$env:RUNNER_TEMP\AIC-Setup-v2.1.0.exe"
+          curl.exe -fsSL -o $old https://github.com/${{ github.repository }}/releases/download/v2.1.0/AIC-Setup-v2.1.0.exe
+          if ((Get-FileHash $old).Hash -ne "4beff051399b2a71bd24fde4e56b522b58b9d3835721f350479e69e90d3872ec") {
+            throw "Installeur v2.1.0 inattendu"
+          }
+
+          function Install-Aic($installer) {
+            $p = Start-Process $installer -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/DIR=`"$dir`"" -Wait -PassThru
             if ($p.ExitCode -ne 0) { throw "Installation échouée (code $($p.ExitCode))" }
           }
 
-          Install-Aic
+          Install-Aic $old
+          if (!(Test-Path "$dir\app\.venv")) { throw "La v2.1.0 n'a pas été installée comme prévu" }
           Set-Content "$dir\site-packages\ancienne-version.txt" "reste"
-          Install-Aic
-          if (Test-Path "$dir\site-packages\ancienne-version.txt") { throw "La mise à jour garde les anciennes bibliothèques" }
+          Install-Aic $setup
+          if ((Test-Path "$dir\site-packages\ancienne-version.txt") -or (Test-Path "$dir\app\.venv")) { throw "La mise à jour garde les anciennes bibliothèques" }
           foreach ($f in "LICENSE", "THIRD_PARTY_NOTICES.md") {
             if (!(Test-Path "$dir\$f")) { throw "$f n'est pas installé" }
           }
