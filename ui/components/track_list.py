@@ -4,7 +4,8 @@ from typing import List
 import flet as ft
 from domain.track import Track
 from ui.components.track_item import TrackItem
-from ui.design_system.spacing import Spacing
+
+SCROLLBAR_SPACE = 12  # À droite des lignes
 
 
 class TrackList(ft.Column):
@@ -16,8 +17,8 @@ class TrackList(ft.Column):
     la ligne i % (nombre de lignes), donc les lignes encore visibles ne changent pas.
     """
 
-    ROW_PITCH = TrackItem.HEIGHT + Spacing.SM
-    BUFFER = 10  # Lignes d'avance au-dessus et en dessous de l'écran
+    ROW_PITCH = TrackItem.HEIGHT
+    BUFFER = 14  # Lignes d'avance au-dessus et en dessous de l'écran
 
     def __init__(self, empty_state: ft.Control, **row_callbacks):
         self._row_callbacks = row_callbacks
@@ -48,7 +49,7 @@ class TrackList(ft.Column):
             self.controls = [self._empty_state]
             return
         self.controls = [self._stack]
-        self._stack.height = max(0, len(tracks) * self.ROW_PITCH - Spacing.SM)
+        self._stack.height = max(0, len(tracks) * self.ROW_PITCH)
         self._offset = min(self._offset, max(0.0, self._stack.height - self._viewport))
         self._place_rows()
 
@@ -57,7 +58,7 @@ class TrackList(ft.Column):
         self._first = max(0, min(int(self._offset // self.ROW_PITCH) - self.BUFFER, len(self._tracks) - count))
         while len(self._rows) < count:
             row = TrackItem(self._tracks[0], **self._row_callbacks)
-            row.left = row.right = 0
+            row.left, row.right = 0, SCROLLBAR_SPACE
             self._rows.append(row)
         for index in range(self._first, self._first + count):
             row = self._rows[index % count]

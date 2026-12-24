@@ -120,7 +120,7 @@ AIC-Audio-Intelligence-Companion/
 ├── ui/                    # Interface graphique utilisateur (Flet)
 │   ├── components/        # Composants réutilisables (HeaderBar, ResultDialog, TrackItem...)
 │   ├── design_system/     # Design Tokens (Thème Obsidian Horizon, typographie, couleurs)
-│   └── views/             # Vues principales (LibraryView, AIMetricsView, SettingsView)
+│   └── views/             # Vues principales (LibraryView, SettingsView)
 ├── utils/                 # Utilitaires système et détection audio
 ├── tools/                 # Outils annexes et scripts de capture
 │   └── capture/           # Outil de capture HD/4K automatisée via Playwright

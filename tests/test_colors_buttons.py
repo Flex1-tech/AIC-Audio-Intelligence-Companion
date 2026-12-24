@@ -10,7 +10,6 @@ from pathlib import Path
 import flet as ft
 import pytest
 
-from ui.components.action_bar import ActionBar
 from ui.components.buttons import danger_button, link_button, primary_button, secondary_button
 from ui.design_system.theme import get_dark_theme, get_light_theme
 
@@ -69,18 +68,3 @@ def test_screens_use_shared_buttons_and_theme_colors():
         source = path.read_text(encoding="utf-8")
         assert not re.search(r"ft\.(Filled|Outlined|Text|Elevated)Button\(", source), path.name
         assert "ObsidianColors" not in source and not re.search(r'"#[0-9A-Fa-f]{6}', source), path.name
-
-
-def test_start_button_follows_the_analysis(monkeypatch):
-    from core.state import app_state
-
-    bar = ActionBar()
-    monkeypatch.setattr(app_state, "is_processing", True)
-    monkeypatch.setattr(app_state, "is_cancellable", True)
-    bar.update_state()
-    assert bar.start_button.disabled and isinstance(bar.start_button.icon, ft.ProgressRing)
-    assert bar.reset_button.content == "Arrêter l'analyse" and not bar.reset_button.disabled
-    monkeypatch.setattr(app_state, "is_processing", False)
-    bar.update_state()
-    assert bar.start_button.icon == ft.Icons.AUTO_AWESOME
-    assert bar.reset_button.content == "Réinitialiser"

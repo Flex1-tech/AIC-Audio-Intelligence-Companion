@@ -34,8 +34,8 @@ Le système combine **Flet Web** et **Playwright (Chromium)** avec navigation s�
         ┌─────────────────────────┐               ┌─────────────────────────┐
         │     Screenshots 4K      │               │   Vidéo Splash Screen   │
         │ • aic-dashboard-4k.png  │               │ • aic-splash-4k.webm    │
-        │ • aic-telemetry-4k.png  │               │ • aic-splash-fullhd.webm│
-        │ • aic-settings-4k.png   │               └─────────────────────────┘
+        │ • aic-settings-4k.png   │               │ • aic-splash-fullhd.webm│
+        │                         │               └─────────────────────────┘
         └─────────────────────────┘
 ```
 
@@ -92,7 +92,7 @@ uv run python tools/capture/capture_app.py --full-hd
 uv run python tools/capture/capture_app.py --4k --screen dashboard
 
 # Écran de télémétrie & métriques IA
-uv run python tools/capture/capture_app.py --4k --screen telemetry
+uv run python tools/capture/capture_app.py --4k --screen settings
 
 # Écran des réglages
 uv run python tools/capture/capture_app.py --4k --screen settings
@@ -121,8 +121,8 @@ uv run python tools/capture/capture_app.py --splash-video --full-hd
 | `--4k` | Active le preset 4K (3840×2160) | `False` |
 | `--full-hd` | Active le preset Full HD (1920×1080) | `False` |
 | `--splash-video` | Active l'enregistrement vidéo WebM de l'animation Splash | `False` |
-| `--all` | Capture l'ensemble des écrans statiques (`dashboard`, `telemetry`, `settings`) | `False` |
-| `--screen` | Écran ciblé (`dashboard`, `telemetry`, `settings`) | `dashboard` |
+| `--all` | Capture l'ensemble des écrans statiques (`dashboard`, `settings`) | `False` |
+| `--screen` | Écran ciblé (`dashboard`, `settings`) | `dashboard` |
 | `--output-dir` | Répertoire de destination | `tools/capture/output` |
 | `--filename` | Nom personnalisé du fichier de sortie | Calculé automatiquement |
 | `--headed` | Affiche la fenêtre Chromium (débogage visuel) | `False` (Headless) |
@@ -142,7 +142,6 @@ tools/capture/output/
 
 Fichiers types générés :
 - `aic-dashboard-4k.png` (3840×2160 PNG)
-- `aic-telemetry-4k.png` (3840×2160 PNG)
 - `aic-settings-4k.png` (3840×2160 PNG)
 - `aic-splash-4k.webm` (3840×2160 WebM)
 - `aic-splash-fullhd.webm` (1920×1080 WebM)

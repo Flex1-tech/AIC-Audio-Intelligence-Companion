@@ -1,16 +1,22 @@
 import flet as ft
 from domain.track import Track
+from ui.components.buttons import menu_items
 from ui.design_system.spacing import Radii, Spacing
+
+# Largeurs partagées avec les titres de colonnes de la bibliothèque
+ICON_WIDTH = 40
+FORMAT_WIDTH = 72
+SIZE_WIDTH = 72
 
 
 class TrackItem(ft.Container):
     """
-    Carte réutilisable affichant un morceau audio avec métadonnées, BLAKE3 hash et bouton like.
+    Ligne d'un morceau : j'aime, titre, format, taille, écoute et menu.
 
     bind() lui fait afficher un autre morceau sans recréer ses composants.
     """
 
-    HEIGHT = 58  # Fixe : la liste en déduit la position de chaque ligne
+    HEIGHT = 48  # Fixe : la liste en déduit la position de chaque ligne
 
     def __init__(self, track: Track, on_like=None, on_delete=None, on_play=None, on_explore=None):
         self.on_like = on_like
@@ -18,103 +24,51 @@ class TrackItem(ft.Container):
         self.on_play = on_play
         self.on_explore = on_explore
 
-        # Heart Icon Button
         self.like_button = ft.IconButton(
-            icon=ft.Icons.FAVORITE_BORDER,
-            icon_size=20,
-            on_click=self._handle_like,
+            icon=ft.Icons.FAVORITE_BORDER, icon_size=20, width=ICON_WIDTH, on_click=self._handle_like
         )
-
-        self._note_icon = ft.Icon(ft.Icons.MUSIC_NOTE, size=20, color=ft.Colors.ON_SURFACE_VARIANT)
-        self._name_text = ft.Text(
-            size=14,
-            weight=ft.FontWeight.W_500,
-            overflow=ft.TextOverflow.ELLIPSIS,
-            max_lines=1,
-        )
-        self._size_text = ft.Text(size=11, color=ft.Colors.ON_SURFACE_VARIANT)
-        self._format_text = ft.Text(size=10, weight=ft.FontWeight.BOLD, color=ft.Colors.ON_SURFACE_VARIANT)
-        self._hash_text = ft.Text(size=10, font_family="monospace", color=ft.Colors.ON_SURFACE_VARIANT)
-
-        # Format Badge (ex: MP3, FLAC)
-        format_badge = ft.Container(
-            content=self._format_text,
-            padding=ft.Padding.symmetric(horizontal=6, vertical=2),
-            border_radius=Radii.SM,
-            bgcolor=ft.Colors.SURFACE_CONTAINER_HIGH,
-        )
-
-        # Hash Badge
-        hash_badge = ft.Container(
-            content=self._hash_text,
-            padding=ft.Padding.symmetric(horizontal=6, vertical=2),
-            border_radius=Radii.SM,
-            bgcolor=ft.Colors.SURFACE_CONTAINER_HIGH,
+        self._name_text = ft.Text(size=14, overflow=ft.TextOverflow.ELLIPSIS, max_lines=1, expand=True)
+        self._format_text = ft.Text(size=13, width=FORMAT_WIDTH, color=ft.Colors.ON_SURFACE_VARIANT)
+        self._size_text = ft.Text(
+            size=13, width=SIZE_WIDTH, text_align=ft.TextAlign.RIGHT, color=ft.Colors.ON_SURFACE_VARIANT
         )
 
         super().__init__(
             content=ft.Row(
                 [
-                    # Gauche : Icône + Nom + Métadonnées
-                    ft.Row(
-                        [
-                            self._note_icon,
-                            ft.Column(
-                                [
-                                    self._name_text,
-                                    ft.Row(
-                                        [
-                                            format_badge,
-                                            self._size_text,
-                                            hash_badge,
-                                        ],
-                                        spacing=8,
-                                    ),
-                                ],
-                                spacing=2,
-                                expand=True,
-                            ),
-                        ],
-                        spacing=12,
-                        expand=True,
+                    self.like_button,
+                    self._name_text,
+                    self._format_text,
+                    self._size_text,
+                    ft.IconButton(
+                        icon=ft.Icons.PLAY_ARROW_ROUNDED,
+                        icon_color=ft.Colors.ON_SURFACE_VARIANT,
+                        icon_size=20,
+                        width=ICON_WIDTH,
+                        tooltip="Écouter",
+                        on_click=self._handle_play,
                     ),
-                    # Droite : Actions (Écouter, Explorer, Like & Delete)
-                    ft.Row(
-                        [
-                            ft.IconButton(
-                                icon=ft.Icons.PLAY_ARROW_ROUNDED,
-                                icon_color=ft.Colors.ON_SURFACE_VARIANT,
-                                icon_size=18,
-                                tooltip="Écouter",
-                                on_click=self._handle_play,
-                            ),
-                            ft.IconButton(
-                                icon=ft.Icons.FOLDER_OPEN_ROUNDED,
-                                icon_color=ft.Colors.ON_SURFACE_VARIANT,
-                                icon_size=18,
-                                tooltip="Afficher dans l'Explorateur",
-                                on_click=self._handle_explore,
-                            ),
-                            self.like_button,
-                            ft.IconButton(
-                                icon=ft.Icons.DELETE_OUTLINED,
-                                icon_color=ft.Colors.ON_SURFACE_VARIANT,
-                                icon_size=18,
-                                tooltip="Retirer de la liste",
-                                on_click=self._handle_delete,
-                            ),
-                        ],
-                        spacing=2,
+                    ft.PopupMenuButton(
+                        icon=ft.Icons.MORE_VERT,
+                        icon_color=ft.Colors.ON_SURFACE_VARIANT,
+                        icon_size=20,
+                        width=ICON_WIDTH,
+                        tooltip="Plus d'actions",
+                        items=menu_items(
+                            [
+                                ("Afficher dans le dossier", ft.Icons.FOLDER_OPEN, self._handle_explore),
+                                ("Retirer de la bibliothèque", ft.Icons.DELETE_OUTLINED, self._handle_delete),
+                            ]
+                        ),
                     ),
                 ],
-                alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+                spacing=Spacing.SM,
                 vertical_alignment=ft.CrossAxisAlignment.CENTER,
             ),
-            padding=ft.Padding.symmetric(horizontal=Spacing.MD, vertical=Spacing.SM),
-            border_radius=Radii.MD,
-            bgcolor=ft.Colors.SURFACE_CONTAINER,
-            border=ft.Border.all(1, ft.Colors.OUTLINE),
+            padding=ft.Padding.symmetric(horizontal=Spacing.SM),
+            border_radius=Radii.SM,
             height=self.HEIGHT,
+            ink=True,
             on_click=self._handle_like,
         )
         self.bind(track)
@@ -123,13 +77,12 @@ class TrackItem(ft.Container):
         """Affiche ce morceau. L'appelant déclenche update()."""
         liked = track.is_liked
         self.track = track
-        self._name_text.value = track.file_name
-        self._size_text.value = track.formatted_size
+        self._name_text.value = track.title
         self._format_text.value = track.audio_format or "AUDIO"
-        self._hash_text.value = track.short_hash
+        self._size_text.value = track.formatted_size
         self.like_button.icon = ft.Icons.FAVORITE if liked else ft.Icons.FAVORITE_BORDER
         self.like_button.icon_color = ft.Colors.SECONDARY if liked else ft.Colors.ON_SURFACE_VARIANT
-        self.like_button.tooltip = "Morceau liké" if liked else "Liker ce morceau"
+        self.like_button.tooltip = "Ne plus aimer" if liked else "Aimer"
 
     def _handle_like(self, e=None):
         if self.on_like:

@@ -2,11 +2,7 @@ import flet as ft
 
 
 class Sidebar(ft.Container):
-    """
-    Rail de navigation latéral style Obsidian / Linear.
-
-    L'écran actif est en cyan, la couleur de l'interface.
-    """
+    """Navigation latérale. L'écran actif est en cyan, la couleur de l'interface."""
 
     def __init__(self, selected_index: int = 0, on_change=None):
         self.on_change_callback = on_change
@@ -15,10 +11,10 @@ class Sidebar(ft.Container):
         self.rail = ft.NavigationRail(
             selected_index=selected_index,
             label_type=ft.NavigationRailLabelType.ALL,
+            bgcolor=ft.Colors.SURFACE_CONTAINER,
             indicator_color=ft.Colors.PRIMARY_CONTAINER,
-            min_width=72,
-            min_extended_width=180,
-            group_alignment=-0.9,
+            min_width=96,
+            group_alignment=-1,
             destinations=[
                 ft.NavigationRailDestination(
                     icon=ft.Icons.LIBRARY_MUSIC_OUTLINED,
@@ -26,13 +22,8 @@ class Sidebar(ft.Container):
                     label="Bibliothèque",
                 ),
                 ft.NavigationRailDestination(
-                    icon=ft.Icons.QUERY_STATS_OUTLINED,
-                    selected_icon=ft.Icon(ft.Icons.QUERY_STATS, color=ft.Colors.PRIMARY),
-                    label="Télémétrie IA",
-                ),
-                ft.NavigationRailDestination(
-                    icon=ft.Icons.SETTINGS_OUTLINED,
-                    selected_icon=ft.Icon(ft.Icons.SETTINGS, color=ft.Colors.PRIMARY),
+                    icon=ft.Icons.TUNE,
+                    selected_icon=ft.Icon(ft.Icons.TUNE, color=ft.Colors.PRIMARY),
                     label="Réglages",
                 ),
             ],

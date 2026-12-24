@@ -45,7 +45,7 @@ class LibraryController:
                 {"imported": valid_count, "ignored": invalid_count},
             )
 
-        self._run_import(_import, _log, "Validation des fichiers audio...", on_complete, on_error)
+        self._run_import(_import, _log, "Vérification des fichiers…", on_complete, on_error)
 
     def import_folder_async(
         self,
@@ -73,7 +73,7 @@ class LibraryController:
                 {"folder": folder_path, "imported": valid_count},
             )
 
-        self._run_import(_import, _log, f"Scanne du dossier {folder_path}...", on_complete, on_error)
+        self._run_import(_import, _log, "Recherche de la musique dans le dossier…", on_complete, on_error)
 
     @staticmethod
     def _merge_tracks(valid_tracks) -> None:
