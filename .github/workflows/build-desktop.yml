@@ -6,7 +6,7 @@
 #
 #  DÉCLENCHEURS
 #  ┌─ push d'un tag v*         → Build complet + Packaging natif + GitHub Release
-#  └─ workflow_dispatch        → déclenchement manuel (test/diagnostic)
+#  └─ workflow_dispatch        → déclenchement manuel : mêmes paquets, testés, mais rien n'est publié
 #
 #  ⚠️  AUCUN COMMIT ni PULL REQUEST ne déclenche ce workflow.
 #  ⚠️  La Release GitHub n'est publiée QUE lors du push d'un tag v*.
@@ -32,6 +32,12 @@ env:
   PYTHONUTF8: 1
   FLET_CLI_NO_RICH_OUTPUT: 1
   UV_PYTHON: "3.12"
+  # `uv run` utilise l'environnement déjà installé : l'étape « Pin » modifie pyproject.toml sans tout réinstaller.
+  UV_NO_SYNC: "1"
+
+# Lecture seule par défaut ; seul le job release peut écrire.
+permissions:
+  contents: read
 
 jobs:
 
@@ -76,11 +82,11 @@ jobs:
 
       # ── 1. Checkout ──────────────────────────────────────────────────────────
       - name: "Checkout repository"
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
 
       # ── 2. Setup uv ────────────────────────────────────────────────────────
       - name: "Setup uv"
-        uses: astral-sh/setup-uv@v6
+        uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e  # v6
         with:
           enable-cache: true
           cache-dependency-glob: |
@@ -110,14 +116,15 @@ jobs:
             gstreamer1.0-gl gstreamer1.0-gtk3 \
             gstreamer1.0-pulseaudio \
             pkg-config libsecret-1-dev \
-            curl git unzip xz-utils zip
+            curl git unzip xz-utils zip \
+            xvfb libgl1-mesa-dri libegl1
           sudo apt-get clean
           sudo rm -rf /var/lib/apt/lists/*
         shell: bash
 
       # ── 4. Sync dépendances ───────────────────────────────────────────────────
       - name: "uv sync (with dev group)"
-        run: uv sync --group dev
+        run: uv sync --locked --group dev
         shell: bash
 
       # ── 5. Vérification flet CLI ─────────────────────────────────────────────
@@ -141,61 +148,20 @@ jobs:
             echo "::error::VERSION MISMATCH DETECTED! Tag version (v${TAG_VERSION}) does not match pyproject.toml version (${PYPROJECT_VERSION})."
             exit 1
           fi
+          if [ ! -f "RELEASE_NOTES_v${TAG_VERSION}.md" ]; then
+            echo "::error::RELEASE_NOTES_v${TAG_VERSION}.md est absent."
+            exit 1
+          fi
           echo "SUCCESS: Version consistency check passed (v${TAG_VERSION})."
 
-      # ── 7. Pre-Build Native & Hidden Resources Audit (Windows) ─────────────
-      - name: "Pre-Build Native & Hidden Resources Audit"
-        if: matrix.platform == 'windows'
-        shell: pwsh
-        run: |
-          $sp_root = (Get-Item ".venv\Lib\site-packages").FullName
-          Write-Host "=== PRE-BUILD AUDIT ==="
-          Write-Host "Site-packages path: $sp_root"
-
-          $vcomp = Join-Path $sp_root "sklearn\.libs\vcomp140.dll"
-          $msvcp = Join-Path $sp_root "sklearn\.libs\msvcp140.dll"
-          Write-Host "sklearn\.libs\vcomp140.dll = $(if (Test-Path $vcomp) {'FOUND'} else {'MISSING'})"
-          Write-Host "sklearn\.libs\msvcp140.dll = $(if (Test-Path $msvcp) {'FOUND'} else {'MISSING'})"
-
-          $hidden_dirs = Get-ChildItem -Path $sp_root -Recurse -Directory | Where-Object { $_.Name -like ".*libs*" }
-          Write-Host "Found $($hidden_dirs.Count) hidden native directories in .venv:"
-          foreach ($d in $hidden_dirs) {
-            Write-Host "  - $($d.FullName)"
-          }
-
-      # ── 7bis. Enforce Flutter JNI dependency override in pyproject.toml ──────
-      - name: "Enforce Flutter JNI dependency override"
-        shell: bash
-        run: |
-          echo "=== ENSURE FLUTTER JNI DEPENDENCY OVERRIDE ==="
-          uv run python -c '
-          import re
-          from pathlib import Path
-
-          p = Path("pyproject.toml")
-          content = p.read_text(encoding="utf-8")
-          section = "[tool.flet.flutter.pubspec.dependency_overrides]"
-
-          if section not in content:
-              print("Section [tool.flet.flutter.pubspec.dependency_overrides] absente. Injection...")
-              content = content.rstrip() + "\n\n" + section + "\njni = \"^1.1.0\"\n"
-          else:
-              if re.search(r"^\s*jni\s*=", content, re.MULTILINE):
-                  print("Clé jni présente. Vérification/Mise à jour vers ^1.1.0...")
-                  content = re.sub(r"^\s*jni\s*=.*$", "jni = \"^1.1.0\"", content, flags=re.MULTILINE)
-              else:
-                  print("Section présente mais clé jni manquante. Ajout de jni = \"^1.1.0\"...")
-                  content = content.replace(section, section + "\njni = \"^1.1.0\"")
-
-          p.write_text(content, encoding="utf-8")
-          print("Configuration JNI garantie avec succès.")
-          '
-          echo "Vérification pyproject.toml :"
-          grep -A 2 -E "\[tool\.flet\.flutter\.pubspec\.dependency_overrides\]" pyproject.toml || true
-
-      # ── 7ter. FFmpeg livré avec l'application (Windows, Linux) ───────────────
+      # ── 7. FFmpeg livré avec l'application (Windows, Linux) ───────────────
       - name: "Fetch bundled FFmpeg (LGPL)"
         run: uv run python tools/fetch_ffmpeg.py
+        shell: bash
+
+      # ── 7bis. flet build ne lit pas uv.lock : on lui impose les versions testées ──
+      - name: "Pin dependencies to uv.lock"
+        run: uv run python tools/release.py pin
         shell: bash
 
       # ── 8. Build ─────────────────────────────────────────────────────────────
@@ -212,180 +178,32 @@ jobs:
         env:
           FLET_APP_NAME: "AIC"
 
-      # ── 8bis. Présence de FFmpeg dans l'application construite ───────────────
-      - name: "Verify bundled FFmpeg"
-        if: matrix.platform != 'macos'
+      # ── 9. Contenu de l'application ───────────────────────────────────────────
+      # flet build oublie des DLL placées dans des dossiers cachés (ex. sklearn/.libs).
+      - name: "Add native files missed by flet build (Windows)"
+        if: matrix.platform == 'windows'
+        run: uv run python tools/release.py complete build/windows
         shell: bash
-        run: |
-          uv run python - <<'EOF'
-          import pathlib, sys, zipfile
-          name = "ffmpeg.exe" if sys.platform == "win32" else "ffmpeg"
-          wanted = f"vendor/ffmpeg/bin/{name}"
-          root = pathlib.Path("build")
-          loose = [p for p in root.rglob(name) if p.as_posix().endswith(wanted)]
-          zipped = [z for z in root.rglob("app.zip") if any(n.endswith(wanted) for n in zipfile.ZipFile(z).namelist())]
-          print("FFmpeg :", loose + zipped)
-          sys.exit(0 if loose or zipped else "::error::FFmpeg absent de l'application construite")
-          EOF
 
-      # ── 9. Embedded Bundle Hidden Native Resources Injection & Audit (Windows) ──
-      - name: "Embedded Bundle Hidden Native Resources Injection & Audit"
+      - name: "Verify application content"
+        run: uv run python tools/release.py verify "${{ matrix.artifact_path }}"
+        shell: bash
+
+      # ── 10. Autotest : l'application construite doit s'ouvrir et analyser un son ──
+      - name: "Self-test (Windows)"
         if: matrix.platform == 'windows'
-        shell: pwsh
-        run: |
-          $sp_root = (Get-Item ".venv\Lib\site-packages").FullName
-          $build_folder = "build\windows"
+        run: uv run python tools/release.py selftest build/windows/AIC.exe
+        shell: bash
 
-          if (!(Test-Path $build_folder)) {
-            Write-Host "::error::Build folder $build_folder not found!"
-            exit 1
-          }
+      - name: "Self-test (Linux)"
+        if: matrix.platform == 'linux'
+        run: xvfb-run -a uv run python tools/release.py selftest build/linux/AIC
+        shell: bash
 
-          Write-Host "=== POST-BUILD DYNAMIC EMBEDDED RUNTIME SEARCH ==="
-
-          $target_site_packages = Get-ChildItem -Path $build_folder -Recurse -Directory -ErrorAction SilentlyContinue |
-            Where-Object { $_.Name -eq "site-packages" } |
-            Select-Object -ExpandProperty FullName -Unique
-
-          if ($null -eq $target_site_packages -or $target_site_packages.Count -eq 0) {
-            Write-Host "::error::No site-packages directories found under $build_folder!"
-            exit 1
-          }
-
-          Write-Host "Identified $($target_site_packages.Count) embedded site-packages runtime target(s):"
-          foreach ($t in $target_site_packages) {
-            Write-Host "  -> $t"
-          }
-
-          $hidden_dirs = Get-ChildItem -Path $sp_root -Recurse -Directory | Where-Object { $_.Name -like ".*libs*" }
-          $injected_count = 0
-          $copied_dlls = 0
-
-          foreach ($hd in $hidden_dirs) {
-            $rel_path = $hd.FullName.Substring($sp_root.Length).TrimStart('\', '/')
-            foreach ($tsp in $target_site_packages) {
-              $dest = Join-Path $tsp $rel_path
-              if (!(Test-Path $dest)) {
-                New-Item -ItemType Directory -Path $dest -Force | Out-Null
-              }
-              Copy-Item -Path "$($hd.FullName)\*" -Destination $dest -Recurse -Force
-              $dll_files = Get-ChildItem -Path $hd.FullName -Recurse -File
-              $copied_dlls += $dll_files.Count
-              Write-Host "Injected $($hd.Name) ($($dll_files.Count) files) -> $dest"
-              $injected_count++
-            }
-          }
-
-          Write-Host "=== FINAL EMBEDDED BUNDLE INTEGRITY AUDIT ==="
-          $failed_targets = 0
-          foreach ($tsp in $target_site_packages) {
-            $vcomp_target = Join-Path $tsp "sklearn\.libs\vcomp140.dll"
-            $msvcp_target = Join-Path $tsp "sklearn\.libs\msvcp140.dll"
-
-            $vcomp_status = if (Test-Path $vcomp_target) { 'FOUND' } else { 'MISSING' }
-            $msvcp_status = if (Test-Path $msvcp_target) { 'FOUND' } else { 'MISSING' }
-
-            Write-Host "Target [$tsp]:"
-            Write-Host "  sklearn\.libs\vcomp140.dll = $vcomp_status"
-            Write-Host "  sklearn\.libs\msvcp140.dll = $msvcp_status"
-
-            if ($vcomp_status -ne 'FOUND' -or $msvcp_status -ne 'FOUND') {
-              $failed_targets++
-            }
-          }
-
-          if ($failed_targets -gt 0) {
-            Write-Host "::error::CRITICAL NATIVE RESOURCE VERIFICATION FAILED! Missing required DLLs in $failed_targets target(s)."
-            exit 1
-          }
-
-          $exe = "build\windows\AIC.exe"
-          if (!(Test-Path $exe)) {
-            $exe_candidates = @("build\windows\AIC.exe", "build\windows\x64\runner\Release\AIC.exe")
-            foreach ($cand in $exe_candidates) {
-              if (Test-Path $cand) { $exe = $cand; break }
-            }
-          }
-          if (!(Test-Path $exe)) {
-            Write-Host "::error::EXECUTABLE AIC.exe MISSING! Expected at build\windows\AIC.exe"
-            exit 1
-          }
-          Write-Host "Executable verified: $exe = FOUND"
-
-          $missing = @()
-          $venv_dlls = Get-ChildItem -Path ".venv\Lib\site-packages" -Recurse -Include "*.dll", "*.pyd"
-          foreach ($f in $venv_dlls) {
-            $name = $f.Name
-            $found = Get-ChildItem -Path $build_folder -Recurse -Filter $name -ErrorAction SilentlyContinue
-            if (!$found) {
-              $missing += "DLL/PYD: $name (from $($f.FullName))"
-            }
-          }
-
-          if ($missing.Count -gt 0) {
-            Write-Host "::error::PACKAGING INTEGRITY AUDIT FAILED! Missing $($missing.Count) native resources in build folder."
-            foreach ($m in $missing) {
-              Write-Host "  MISSING: $m"
-            }
-            exit 1
-          } else {
-            Write-Host "SUCCESS: Packaging Integrity Audit PASSED. All native binaries are present in embedded runtime bundle."
-          }
-
-      # ── 10. Startup Test & Crash Log Capture (Windows) ─────────────────────
-      - name: "Run AIC.exe startup test & capture logs"
-        if: matrix.platform == 'windows'
-        continue-on-error: true
-        shell: pwsh
-        run: |
-          $exe = "build\windows\AIC.exe"
-          if (!(Test-Path $exe)) {
-            $exe = "build\windows\x64\runner\Release\AIC.exe"
-          }
-          if (!(Test-Path $exe)) {
-            Write-Host "::error::AIC.exe was not found in build\windows\AIC.exe"
-            exit 1
-          }
-          Write-Host "Launching $exe for startup diagnostic test (12s)..."
-          $proc = Start-Process -FilePath $exe -PassThru -RedirectStandardOutput stdout.txt -RedirectStandardError stderr.txt -NoNewWindow
-          Start-Sleep -Seconds 12
-          if (!$proc.HasExited) {
-            $proc.Kill()
-            Write-Host "Process running normally (killed after 12 seconds startup window — success)."
-          } else {
-            Write-Host "Process exited with code $($proc.ExitCode)"
-          }
-
-          if (Test-Path stdout.txt) { Write-Host "=== STDOUT ==="; Get-Content stdout.txt }
-          if (Test-Path stderr.txt) { Write-Host "=== STDERR ==="; Get-Content stderr.txt }
-
-          $appdata = $env:APPDATA
-          $trace_candidates = @(
-            "$appdata\AIC\logs\aic_boot_trace.log",
-            "$env:USERPROFILE\aic_boot_trace.log",
-            "aic_boot_trace.log",
-            "build\windows\aic_boot_trace.log"
-          )
-          foreach ($f in $trace_candidates) {
-            if (Test-Path $f) {
-              Write-Host "=== aic_boot_trace.log ($f) ==="
-              Get-Content $f
-            }
-          }
-
-          $crash_candidates = @(
-            "$appdata\AIC\logs\aic_crash.log",
-            "$appdata\AIC\aic_crash.log",
-            "$env:USERPROFILE\aic_crash.log",
-            "aic_crash.log",
-            "build\windows\aic_crash.log"
-          )
-          foreach ($f in $crash_candidates) {
-            if (Test-Path $f) {
-              Write-Host "=== aic_crash.log ($f) ==="
-              Get-Content $f
-            }
-          }
+      - name: "Self-test (macOS)"
+        if: matrix.platform == 'macos'
+        run: uv run python tools/release.py selftest build/macos/AIC.app/Contents/MacOS/AIC
+        shell: bash
 
       # ── 11. Bundle Size Measurement & Breakdown Audit ──────────────────────
       - name: "Bundle Size Measurement & Consumer Breakdown"
@@ -404,11 +222,11 @@ jobs:
 
       # ── 12. Packaging Windows (Inno Setup Installer + Portable ZIP) ────────
       - name: "Package Windows (Inno Setup + Portable ZIP)"
-        if: matrix.platform == 'windows' && startsWith(github.ref, 'refs/tags/v')
+        if: matrix.platform == 'windows'
         shell: pwsh
         run: |
-          $TAG = "${env:GITHUB_REF}".Replace("refs/tags/", "")
-          $VERSION_CLEAN = $TAG.TrimStart('v')
+          $VERSION_CLEAN = (uv version --short).Trim()
+          $TAG = "v$VERSION_CLEAN"
 
           Write-Host "=== WINDOWS PACKAGING (Tag: $TAG, Version: $VERSION_CLEAN) ==="
           New-Item -ItemType Directory -Path "dist_pkg" -Force | Out-Null
@@ -433,13 +251,46 @@ jobs:
           Compress-Archive -Path "build\windows\*" -DestinationPath $zip_dest -CompressionLevel Optimal -Force
           Write-Host "Portable ZIP created successfully: $zip_dest ($( (Get-Item $zip_dest).Length / 1MB ) MB)"
 
+      # ── 12bis. Installer, mettre à jour, désinstaller ─────────────────────────
+      - name: "Test Windows installer"
+        if: matrix.platform == 'windows'
+        shell: pwsh
+        run: |
+          $setup = (Get-Item dist_pkg\AIC-Setup-*.exe).FullName
+          $dir = "$env:RUNNER_TEMP\aic-install"
+          $personal = "$dir\mes-documents\notes.txt"
+          New-Item -ItemType Directory -Path (Split-Path $personal) -Force | Out-Null
+          Set-Content $personal "fichier personnel"
+
+          function Install-Aic {
+            $p = Start-Process $setup -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/DIR=`"$dir`"" -Wait -PassThru
+            if ($p.ExitCode -ne 0) { throw "Installation échouée (code $($p.ExitCode))" }
+          }
+
+          Install-Aic
+          Set-Content "$dir\site-packages\ancienne-version.txt" "reste"
+          Install-Aic
+          if (Test-Path "$dir\site-packages\ancienne-version.txt") { throw "La mise à jour garde les anciennes bibliothèques" }
+          foreach ($f in "LICENSE", "THIRD_PARTY_NOTICES.md") {
+            if (!(Test-Path "$dir\$f")) { throw "$f n'est pas installé" }
+          }
+
+          uv run python tools/release.py selftest "$dir\AIC.exe"
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
+          Start-Process "$dir\unins000.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait
+          if (Test-Path "$dir\AIC.exe") { throw "AIC.exe est encore là après la désinstallation" }
+          if (!(Test-Path $personal)) { throw "La désinstallation a effacé un fichier personnel" }
+          Write-Host "Restes après désinstallation :"
+          Get-ChildItem $dir -Recurse -File | ForEach-Object { Write-Host "  $($_.FullName)" }
+
       # ── 13. Packaging Linux (AppImage) ──────────────────────────────────────
       - name: "Package Linux (AppImage)"
-        if: matrix.platform == 'linux' && startsWith(github.ref, 'refs/tags/v')
+        if: matrix.platform == 'linux'
         shell: bash
         run: |
-          TAG="${GITHUB_REF#refs/tags/}"
-          VERSION_CLEAN="${TAG#v}"
+          VERSION_CLEAN="$(uv version --short)"
+          TAG="v${VERSION_CLEAN}"
 
           echo "=== LINUX PACKAGING (Tag: ${TAG}, Version: ${VERSION_CLEAN}) ==="
           mkdir -p dist_pkg
@@ -496,27 +347,35 @@ jobs:
           EOF
           chmod +x AppDir/AppRun
 
-          # Download appimagetool
-          curl -sLO https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
-          chmod +x appimagetool-x86_64.AppImage
+          # appimagetool et le runtime qu'il ajoute : versions figées, contrôlées par empreinte
+          BASE=https://github.com/AppImage
+          curl -fsSL -o appimagetool "${BASE}/appimagetool/releases/download/1.9.1/appimagetool-x86_64.AppImage"
+          curl -fsSL -o runtime "${BASE}/type2-runtime/releases/download/20251108/runtime-x86_64"
+          sha256sum -c <<'EOF'
+          ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0  appimagetool
+          2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d  runtime
+          EOF
+          chmod +x appimagetool
 
-          # Build AppImage (ARCH=x86_64)
-          ARCH=x86_64 ./appimagetool-x86_64.AppImage AppDir "dist_pkg/AIC-${TAG}.AppImage"
+          # Les runners n'ont pas FUSE
+          export APPIMAGE_EXTRACT_AND_RUN=1
+          ARCH=x86_64 ./appimagetool --runtime-file runtime AppDir "dist_pkg/AIC-${TAG}.AppImage"
           chmod +x "dist_pkg/AIC-${TAG}.AppImage"
 
           if [ ! -f "dist_pkg/AIC-${TAG}.AppImage" ]; then
             echo "::error::AppImage generation failed!"
             exit 1
           fi
+          xvfb-run -a uv run python tools/release.py selftest "dist_pkg/AIC-${TAG}.AppImage"
           echo "AppImage created successfully: dist_pkg/AIC-${TAG}.AppImage ($(du -h "dist_pkg/AIC-${TAG}.AppImage" | cut -f1))"
 
       # ── 14. Packaging macOS (DMG) ───────────────────────────────────────────
       - name: "Package macOS (DMG)"
-        if: matrix.platform == 'macos' && startsWith(github.ref, 'refs/tags/v')
+        if: matrix.platform == 'macos'
         shell: bash
         run: |
-          TAG="${GITHUB_REF#refs/tags/}"
-          VERSION_CLEAN="${TAG#v}"
+          VERSION_CLEAN="$(uv version --short)"
+          TAG="v${VERSION_CLEAN}"
 
           echo "=== MACOS PACKAGING (Tag: ${TAG}, Version: ${VERSION_CLEAN}) ==="
           mkdir -p dist_pkg
@@ -560,7 +419,6 @@ jobs:
 
       # ── 15. Package Size & Compression Breakdown ──────────────────────────
       - name: "Package Size & Compression Measurement"
-        if: startsWith(github.ref, 'refs/tags/v')
         shell: bash
         run: |
           echo "=== FINAL PACKAGE SIZE & COMPRESSION REPORT (${{ matrix.platform }}) ==="
@@ -568,39 +426,26 @@ jobs:
             ls -lh dist_pkg/
           fi
 
-      # ── 16. Upload Raw Build Artifacts (CI inspection) ────────────────────
-      - name: "Upload ${{ matrix.platform }} raw build artifact"
-        uses: actions/upload-artifact@v4
-        with:
-          name: "aic-${{ matrix.platform }}-${{ github.sha }}"
-          path: ${{ matrix.artifact_path }}
-          include-hidden-files: true
-          if-no-files-found: error
-          retention-days: 30
-
       # ── 17. Upload Final Packages Artifact (For Release job) ───────────────
       - name: "Upload ${{ matrix.platform }} packages artifact"
-        if: startsWith(github.ref, 'refs/tags/v')
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
         with:
           name: "aic-${{ matrix.platform }}-packages-${{ github.sha }}"
           path: dist_pkg/
           if-no-files-found: error
           retention-days: 7
 
-      # ── 18. Upload Crash Logs (Windows) ────────────────────────────────────
-      - name: "Upload crash logs artifact"
-        if: always() && matrix.platform == 'windows'
-        uses: actions/upload-artifact@v4
+      # ── 18. Journaux de l'application en cas d'échec ─────────────────────────
+      - name: "Upload application logs"
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
         with:
-          name: "crash-logs-${{ github.sha }}"
+          name: "aic-${{ matrix.platform }}-logs-${{ github.sha }}"
           path: |
-            aic_boot_trace.log
-            aic_crash.log
-            stdout.txt
-            stderr.txt
-            build/windows/aic_boot_trace.log
-            build/windows/aic_crash.log
+            ~/AppData/Roaming/AIC/logs/
+            ~/.config/AIC/logs/
+            ~/.local/share/AIC/logs/
+            ~/Library/Application Support/AIC/logs/
           if-no-files-found: ignore
           retention-days: 7
 
@@ -621,11 +466,11 @@ jobs:
 
       # ── 1. Checkout repository (Accès aux fichiers de release notes) ──────
       - name: "Checkout repository"
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
 
       # ── 2. Téléchargement des packages compilés ────────────────────────────
       - name: "Download all package artifacts"
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4
         with:
           pattern: "aic-*-packages-*"
           path: release_dist/
@@ -670,9 +515,15 @@ jobs:
           echo "SUCCESS: Release notes file verified: ${RELEASE_NOTES_FILE}"
           echo "RELEASE_NOTES_PATH=${RELEASE_NOTES_FILE}" >> "$GITHUB_ENV"
 
+      - name: "Checksums"
+        run: |
+          cd release_dist
+          sha256sum AIC-* > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
       # ── 4. Publication de la GitHub Release ───────────────────────────────
       - name: "Publish GitHub Release"
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65  # v2
         with:
           body_path: ${{ env.RELEASE_NOTES_PATH }}
           files: |
@@ -680,3 +531,4 @@ jobs:
             release_dist/AIC-Portable-*.zip
             release_dist/AIC-*.AppImage
             release_dist/AIC-*.dmg
+            release_dist/SHA256SUMS.txt

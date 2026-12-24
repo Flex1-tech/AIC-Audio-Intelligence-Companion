@@ -45,8 +45,8 @@ _session_repository = None
 def _restore_session_once() -> None:
     """Recharge la bibliothèque et active la sauvegarde automatique, une seule fois par processus."""
     global _session_repository
-    # Les captures d'écran automatisées ne doivent ni montrer ni modifier la vraie bibliothèque.
-    if _session_repository is not None or os.environ.get("AIC_CAPTURE_MODE") == "1":
+    # Les captures d'écran et l'autotest ne doivent ni montrer ni modifier la vraie bibliothèque.
+    if _session_repository is not None or os.environ.get("AIC_CAPTURE_MODE") == "1" or os.environ.get("AIC_SELF_TEST"):
         return
     _session_repository = SessionRepository(app_state)
     _session_repository.load()
@@ -512,6 +512,10 @@ def main(page: ft.Page) -> None:
                 root_stack.update()
                 layout.update_all()
                 page.update()
+                if os.environ.get("AIC_SELF_TEST"):
+                    from utils.self_test import run_and_exit
+
+                    threading.Thread(target=run_and_exit, args=(os.environ["AIC_SELF_TEST"],), daemon=True).start()
                 # Signal MAIN_UI_READY via fichier d'état (AIC_CAPTURE_MODE=1 uniquement)
                 if os.environ.get("AIC_CAPTURE_MODE") == "1":
                     _state_file = os.environ.get("AIC_STATE_FILE", "")
