@@ -109,6 +109,15 @@ def test_bundled_ffmpeg_comes_first(monkeypatch, tmp_path):
     assert os.access(bundled, os.X_OK)
 
 
+def test_homebrew_ffmpeg_is_found_from_the_finder(monkeypatch, tmp_path):
+    monkeypatch.setattr(audio_utils, "VENDORED_FFMPEG_DIR", tmp_path)
+    monkeypatch.setattr(audio_utils, "which", lambda name, path=None: f"brew/{name}" if path else None)
+    monkeypatch.setattr(audio_utils.sys, "platform", "darwin")
+    assert audio_utils.find_media_tool("ffmpeg") == "brew/ffmpeg"
+    monkeypatch.setattr(audio_utils.sys, "platform", "linux")
+    assert audio_utils.find_media_tool("ffmpeg") is None
+
+
 def test_fetch_ffmpeg_keeps_only_useful_files(tmp_path):
     sys.path.insert(0, str(extraction.Path(extraction.__file__).parent / "tools"))
     try:

@@ -28,6 +28,7 @@ import fleep
 logger = logging.getLogger("AIC.audio")
 
 # Rempli par tools/fetch_ffmpeg.py avant la construction de l'application.
+HOMEBREW_PATH = "/opt/homebrew/bin:/usr/local/bin"
 VENDORED_FFMPEG_DIR = Path(__file__).resolve().parent.parent / "vendor" / "ffmpeg" / "bin"
 
 AUDIO_EXTENSIONS = {".mp3", ".m4a", ".aac", ".flac", ".wav", ".ogg", ".oga", ".opus", ".wma", ".aif", ".aiff"}
@@ -83,7 +84,11 @@ def find_media_tool(name):
             except OSError:
                 return which(name)
         return str(bundled)
-    return which(name)
+    found = which(name)
+    if not found and sys.platform == "darwin":
+        # Une application ouverte depuis le Finder ne reçoit pas le PATH du terminal.
+        found = which(name, path=HOMEBREW_PATH)
+    return found
 
 
 def run_ffprobe(cmd, timeout=5):

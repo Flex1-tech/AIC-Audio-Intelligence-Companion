@@ -2,6 +2,7 @@ import flet as ft
 from ui.design_system.colors import ObsidianColors
 from ui.design_system.spacing import Radii, Spacing
 from core.state import app_state
+from core.version import COPYRIGHT, LICENSE_NAME, __version__
 
 
 class SettingsView(ft.Container):
@@ -126,7 +127,14 @@ class SettingsView(ft.Container):
                                     weight=ft.FontWeight.W_600,
                                 ),
                                 ft.Text(
-                                    "Version 2.0 • Propulsé par Flet, ONNX Runtime, LanceDB et BLAKE3.",
+                                    f"Version {__version__} • Propulsé par Flet, ONNX Runtime, LanceDB et BLAKE3.",
+                                    size=12,
+                                    color=ft.Colors.ON_SURFACE_VARIANT,
+                                ),
+                                ft.Text(
+                                    f"{COPYRIGHT} • Licence {LICENSE_NAME} : usage non commercial uniquement. "
+                                    "Modèle MusiCNN © Universitat Pompeu Fabra. "
+                                    "Détails dans LICENSE et THIRD_PARTY_NOTICES.md.",
                                     size=12,
                                     color=ft.Colors.ON_SURFACE_VARIANT,
                                 ),

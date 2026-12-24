@@ -350,3 +350,7 @@ Elle autorise l'utilisation, la modification et la distribution du logiciel à d
 
 Pour toute demande d'utilisation commerciale, contactez le titulaire des droits :
 https://github.com/Flex1-tech
+
+Le modèle **MusiCNN** (Music Technology Group, Universitat Pompeu Fabra) est lui aussi réservé à un usage non commercial : une utilisation commerciale d'AIC demande également [une licence de ses auteurs](https://essentia.upf.edu/models/LICENSE).
+
+Les licences de tous les composants livrés sont listées dans [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

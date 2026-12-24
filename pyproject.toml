@@ -64,11 +64,45 @@ artifact       = "AIC"
 
 [tool.flet.app]
 path = "."
+# Seul le nécessaire part dans l'application (contrôlé par tools/release.py verify et les tests).
+exclude = [
+    ".editorconfig",
+    ".flake8",
+    ".flet",
+    ".git",
+    ".gitattributes",
+    ".github",
+    ".gitignore",
+    ".pre-commit-config.yaml",
+    ".pytest_cache",
+    ".venv",
+    ".vscode",
+    "AIC_Future.md",
+    "MusicRecommenderDB",
+    "README.md",
+    "RELEASE_NOTES_v2.1.0.md",
+    "__pycache__",
+    "data",
+    "dist_pkg",
+    "graphify-out",
+    "installer",
+    "playlist.m3u8",
+    "pyproject.toml",
+    "requirements.txt",
+    "scratch",
+    "tests",
+    "tools",
+    "uv.lock",
+]
 
 [tool.flet.build]
 icon = "assets/icon.png"
 
 [tool.flet.cleanup]
+packages = false
+
+# Numba (utilisé par librosa) a besoin du code source des bibliothèques : sans lui, toute analyse échoue.
+[tool.flet.compile]
 packages = false
 
 [tool.flet.flutter.pubspec.dependency_overrides]
