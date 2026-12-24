@@ -82,11 +82,11 @@ jobs:
 
       # ── 1. Checkout ──────────────────────────────────────────────────────────
       - name: "Checkout repository"
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
 
       # ── 2. Setup uv ────────────────────────────────────────────────────────
       - name: "Setup uv"
-        uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e  # v6
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
         with:
           enable-cache: true
           cache-dependency-glob: |
@@ -439,7 +439,7 @@ jobs:
 
       # ── 17. Upload Final Packages Artifact (For Release job) ───────────────
       - name: "Upload ${{ matrix.platform }} packages artifact"
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: "aic-${{ matrix.platform }}-packages-${{ github.sha }}"
           path: dist_pkg/
@@ -449,7 +449,7 @@ jobs:
       # ── 18. Journaux de l'application en cas d'échec ─────────────────────────
       - name: "Upload application logs"
         if: failure()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: "aic-${{ matrix.platform }}-logs-${{ github.sha }}"
           path: |
@@ -477,11 +477,11 @@ jobs:
 
       # ── 1. Checkout repository (Accès aux fichiers de release notes) ──────
       - name: "Checkout repository"
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
 
       # ── 2. Téléchargement des packages compilés ────────────────────────────
       - name: "Download all package artifacts"
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
         with:
           pattern: "aic-*-packages-*"
           path: release_dist/
@@ -534,7 +534,7 @@ jobs:
 
       # ── 4. Publication de la GitHub Release ───────────────────────────────
       - name: "Publish GitHub Release"
-        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65  # v2
+        uses: softprops/action-gh-release@b8fc24e13ab96efed5a0dd7ec0e96411a26065e3  # v3.1.0
         with:
           body_path: ${{ env.RELEASE_NOTES_PATH }}
           files: |
