@@ -153,7 +153,7 @@ AIC-Audio-Intelligence-Companion/
 ## Prérequis
 
 1. **Python 3.12** : version de référence du projet (`>=3.12, <3.13`), requise pour l'environnement `uv`, la suite de tests et le packaging desktop.
-2. **FFmpeg & FFprobe** : requis dans le `PATH` système pour le décodage audio et la validation des flux multimédias.
+2. **FFmpeg & FFprobe** : livrés avec les versions Windows et Linux (LGPL). Requis dans le `PATH` sous macOS ou pour lancer AIC depuis le code source ; `python tools/fetch_ffmpeg.py` les installe aussi dans le projet (Windows, Linux).
 3. **VLC Media Player** *(optionnel mais recommandé)* : permet le lancement direct de playlists complexes. En son absence, AIC bascule automatiquement sur le lecteur de médias associé par défaut par le système d'exploitation.
 
 ---
@@ -350,3 +350,7 @@ Elle autorise l'utilisation, la modification et la distribution du logiciel à d
 
 Pour toute demande d'utilisation commerciale, contactez le titulaire des droits :
 https://github.com/Flex1-tech
+
+Le modèle **MusiCNN** (Music Technology Group, Universitat Pompeu Fabra) est lui aussi réservé à un usage non commercial : une utilisation commerciale d'AIC demande également [une licence de ses auteurs](https://essentia.upf.edu/models/LICENSE).
+
+Les licences de tous les composants livrés sont listées dans [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

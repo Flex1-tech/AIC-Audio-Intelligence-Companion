@@ -11,7 +11,7 @@
 #  QUAND L'EXÉCUTER ?
 #  ┌─ workflow_dispatch   → manuellement depuis l'onglet Actions (recommandé
 #  │                         après chaque modification de pyproject.toml)
-#  └─ push sur pyproject.toml → automatiquement si les dépendances changent
+#  (plus de déclenchement automatique : la CI refuse déjà un uv.lock périmé)
 #
 #  RÉSULTAT
 #  Un commit "chore: update uv.lock" est poussé sur la branche courante
@@ -29,12 +29,6 @@ name: "Update uv.lock"
 on:
   # Déclenchement manuel depuis l'onglet Actions de GitHub
   workflow_dispatch:
-
-  # Déclenchement automatique si les dépendances changent
-  push:
-    branches: [main]
-    paths:
-      - "pyproject.toml"
 
 env:
   UV_PYTHON: "3.12"
@@ -54,7 +48,7 @@ jobs:
       # ── 1. Checkout ──────────────────────────────────────────────────────────
       # fetch-depth: 0 pour que git push fonctionne correctement
       - name: "Checkout"
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
         with:
           fetch-depth: 0
           # Utilise le token par défaut (GITHUB_TOKEN) avec droits write
@@ -62,7 +56,7 @@ jobs:
 
       # ── 2. uv ────────────────────────────────────────────────────────────────
       - name: "Setup uv"
-        uses: astral-sh/setup-uv@v6
+        uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e  # v6
         with:
           enable-cache: false   # Pas de cache ici : on veut résoudre le dernier état
 

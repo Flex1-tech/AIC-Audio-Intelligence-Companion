@@ -1,8 +1,11 @@
+import logging
 from typing import List, Callable, Optional
 import threading
 from core.state import app_state
 from services.audio_validation_service import AudioValidationService
 from services.library_service import LibraryService
+
+logger = logging.getLogger("AIC.library")
 
 
 class LibraryController:
@@ -22,6 +25,7 @@ class LibraryController:
         self,
         file_paths: List[str],
         on_complete: Optional[Callable[[int, int], None]] = None,
+        on_error: Optional[Callable[[str], None]] = None,
     ) -> None:
         """
         Valide et importe des fichiers audio dans un thread séparé non-bloquant.
@@ -29,75 +33,83 @@ class LibraryController:
         if not file_paths:
             return
 
-        app_state.is_processing = True
-        app_state.processing_status_message = "Validation des fichiers audio..."
-        app_state.notify()
-
-        def _worker():
+        def _import() -> tuple[int, int]:
             valid_tracks, invalid_count = self.validation_service.validate_file_paths(file_paths)
+            self._merge_tracks(valid_tracks)
+            return len(valid_tracks), invalid_count
 
-            for track in valid_tracks:
-                if track.file_path not in app_state.library.tracks:
-                    app_state.library.tracks[track.file_path] = track
-                else:
-                    existing = app_state.library.tracks[track.file_path]
-                    if existing.file_hash != track.file_hash:
-                        existing.file_hash = track.file_hash
-                        existing.file_size_bytes = track.file_size_bytes
-                        existing.in_database = False
-
-            app_state.is_processing = False
-            app_state.processing_status_message = "Prêt"
-
+        def _log(valid_count: int, invalid_count: int) -> None:
             app_state.log_action(
                 "IMPORT_FILES",
-                f"{len(valid_tracks)} morceaux importés ({invalid_count} ignorés)",
-                {"imported": len(valid_tracks), "ignored": invalid_count},
+                f"{valid_count} morceaux importés ({invalid_count} ignorés)",
+                {"imported": valid_count, "ignored": invalid_count},
             )
 
-            if on_complete:
-                on_complete(len(valid_tracks), invalid_count)
+        self._run_import(_import, _log, "Validation des fichiers audio...", on_complete, on_error)
 
-        threading.Thread(target=_worker, daemon=True).start()
-
-    def import_folder_async(self, folder_path: str, on_complete: Optional[Callable[[int, int], None]] = None) -> None:
+    def import_folder_async(
+        self,
+        folder_path: str,
+        on_complete: Optional[Callable[[int, int], None]] = None,
+        on_error: Optional[Callable[[str], None]] = None,
+    ) -> None:
         """
         Scanne récursivement un dossier musical et importe ses fichiers audio de manière asynchrone.
         """
         if not folder_path:
             return
 
+        def _import() -> tuple[int, int]:
+            valid_tracks, invalid_count = self.library_service.process_folder_import(folder_path)
+            self._merge_tracks(valid_tracks)
+            if folder_path not in app_state.library.folder_paths:
+                app_state.library.folder_paths.append(folder_path)
+            return len(valid_tracks), invalid_count
+
+        def _log(valid_count: int, _invalid_count: int) -> None:
+            app_state.log_action(
+                "IMPORT_FOLDER",
+                f"Dossier importé : {folder_path} ({valid_count} morceaux trouvés)",
+                {"folder": folder_path, "imported": valid_count},
+            )
+
+        self._run_import(_import, _log, f"Scanne du dossier {folder_path}...", on_complete, on_error)
+
+    @staticmethod
+    def _merge_tracks(valid_tracks) -> None:
+        for track in valid_tracks:
+            existing = app_state.library.tracks.setdefault(track.file_path, track)
+            if existing.file_hash != track.file_hash:
+                existing.file_hash = track.file_hash
+                existing.file_size_bytes = track.file_size_bytes
+                existing.in_database = False
+
+    @staticmethod
+    def _run_import(task, log_success, message: str, on_complete, on_error) -> None:
         app_state.is_processing = True
-        app_state.processing_status_message = f"Scanne du dossier {folder_path}..."
+        app_state.processing_status_message = message
         app_state.notify()
 
         def _worker():
-            valid_tracks, invalid_count = self.library_service.process_folder_import(folder_path)
+            counts, error = None, None
+            try:
+                counts = task()
+            except Exception as e:
+                logger.exception("Échec de l'import")
+                error = str(e)
 
-            for track in valid_tracks:
-                if track.file_path not in app_state.library.tracks:
-                    app_state.library.tracks[track.file_path] = track
-                else:
-                    existing = app_state.library.tracks[track.file_path]
-                    if existing.file_hash != track.file_hash:
-                        existing.file_hash = track.file_hash
-                        existing.file_size_bytes = track.file_size_bytes
-                        existing.in_database = False
-
-            if folder_path not in app_state.library.folder_paths:
-                app_state.library.folder_paths.append(folder_path)
-
+            # Dans tous les cas, sinon l'application resterait bloquée en « traitement en cours ».
+            # log_action() notifie l'interface : une seule reconstruction de la liste.
             app_state.is_processing = False
             app_state.processing_status_message = "Prêt"
-
-            app_state.log_action(
-                "IMPORT_FOLDER",
-                f"Dossier importé : {folder_path} ({len(valid_tracks)} morceaux trouvés)",
-                {"folder": folder_path, "imported": len(valid_tracks)},
-            )
-
+            if error is not None:
+                app_state.log_action("IMPORT_ERROR", f"Échec de l'import : {error}")
+                if on_error:
+                    on_error(error)
+                return
+            log_success(*counts)
             if on_complete:
-                on_complete(len(valid_tracks), invalid_count)
+                on_complete(*counts)
 
         threading.Thread(target=_worker, daemon=True).start()
 
@@ -109,18 +121,15 @@ class LibraryController:
                 "TOGGLE_LIKE",
                 f"{'Liké' if track.is_liked else 'Unliké'} : {track.file_name}",
             )
-            app_state.notify()
 
     def remove_track(self, file_path: str) -> None:
         if file_path in app_state.library.tracks:
             track = app_state.library.tracks.pop(file_path)
             app_state.log_action("REMOVE_TRACK", f"Morceau retiré : {track.file_name}")
-            app_state.notify()
 
     def reset_library(self) -> None:
         app_state.library.clear()
         app_state.log_action("RESET_LIBRARY", "Bibliothèque réinitialisée")
-        app_state.notify()
 
     def set_search_query(self, query: str) -> None:
         app_state.session.search_query = query.strip()

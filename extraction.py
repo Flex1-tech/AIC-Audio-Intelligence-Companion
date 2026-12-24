@@ -2,18 +2,44 @@
 
 from __future__ import annotations
 
-import os
+import logging
 from pathlib import Path
 import subprocess
-from typing import TYPE_CHECKING, Optional
+import sys
+from typing import TYPE_CHECKING, Callable, Optional
 
 import numpy as np
 
+from utils.audio_utils import FFmpegMissingError, find_media_tool
+from utils.numba_cache import mark_analysis_started, mark_analysis_succeeded
 from utils.path_utils import get_asset_path
+from utils.process_utils import analysis_thread_count, background_priority
 
 if TYPE_CHECKING:
     import lancedb
     import onnxruntime as ort
+
+logger = logging.getLogger("AIC.extraction")
+
+# Le nom de la table identifie le prétraitement audio utilisé pour calculer les vecteurs.
+# Des embeddings issus de prétraitements différents ne sont pas comparables : si
+# audio_to_musicnn_batch() change, il faut changer ce nom pour forcer une réanalyse.
+# L'ancienne table "audio_embeddings" (entrée en dB écrêtée, incorrecte) n'est plus lue.
+EMBEDDINGS_TABLE = "audio_embeddings_logmel"
+
+# Nombre de morceaux analysés entre deux écritures en base : limite la perte en cas d'interruption.
+INSERT_BATCH_SIZE = 25
+
+# Nombre d'extraits passés ensemble au modèle : borne le pic de mémoire sans changer le résultat.
+INFERENCE_BATCH_SIZE = 5
+
+
+class AnalysisCancelled(Exception):
+    """L'utilisateur a arrêté l'analyse ; les morceaux déjà analysés sont enregistrés."""
+
+    def __init__(self, analyzed: int):
+        super().__init__(f"Analyse arrêtée après {analyzed} morceau(x)")
+        self.analyzed = analyzed
 
 
 def extract_representative_batch(
@@ -260,13 +286,14 @@ def load_musicnn(onnx_path: str = "msd-musicnn-1.onnx") -> ort.InferenceSession:
     so = ort.SessionOptions()
     so.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
 
-    cpu = os.cpu_count() or 2
-
-    so.intra_op_num_threads = max(1, cpu // 2)
+    so.intra_op_num_threads = analysis_thread_count()
     so.inter_op_num_threads = 1
+    # Sans cela, les threads tournent à vide entre deux calculs.
+    so.add_session_config_entry("session.intra_op.allow_spinning", "0")
 
-    so.enable_mem_pattern = True
-    so.enable_cpu_mem_arena = True
+    # La réserve mémoire d'ONNX Runtime n'est jamais rendue au système : jusqu'à 1 Go gardé pour rien.
+    so.enable_mem_pattern = False
+    so.enable_cpu_mem_arena = False
 
     session = ort.InferenceSession(resolved_path, sess_options=so, providers=["CPUExecutionProvider"])
 
@@ -276,7 +303,7 @@ def load_musicnn(onnx_path: str = "msd-musicnn-1.onnx") -> ort.InferenceSession:
 def load_audio(path: str, sr: int = 16000) -> np.ndarray:
 
     cmd = [
-        "ffmpeg",
+        find_media_tool("ffmpeg") or "ffmpeg",
         "-nostdin",
         "-threads",
         "0",
@@ -296,14 +323,19 @@ def load_audio(path: str, sr: int = 16000) -> np.ndarray:
         "-",
     ]
 
+    kwargs = {"creationflags": subprocess.CREATE_NO_WINDOW} if sys.platform == "win32" else {}
     try:
-        result = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=True)
+        result = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=True, **kwargs)
 
         audio = np.frombuffer(result.stdout, dtype=np.float32)
 
         return audio
 
-    except (subprocess.CalledProcessError, FileNotFoundError):
+    except FileNotFoundError as e:
+        raise FFmpegMissingError() from e
+    except subprocess.CalledProcessError as e:
+        detail = (e.stderr or b"").decode("utf-8", errors="replace").strip()[-300:]
+        logger.warning(f"Décodage impossible : {path} ({detail})")
         return np.array([], dtype=np.float32)
 
 
@@ -327,23 +359,38 @@ def process_files_batch(
     session: ort.InferenceSession,
     table: lancedb.table.Table,
     track_hashes: dict[str, str] | None = None,
+    on_progress: Optional[Callable[[int, int], None]] = None,
+    should_stop: Optional[Callable[[], bool]] = None,
 ) -> dict[str, np.ndarray]:
     """
     Traite tous les fichiers en batch :
     - Réutilise les hashes BLAKE3 précalculés si disponibles (évite le double hachage disque)
     - 1 seule requête DB pour récupérer les embeddings existants
     - Calcul ONNX uniquement pour les nouveaux
-    - 1 seul insert pour tous les nouveaux
+    - Insertion des nouveaux par lots de INSERT_BATCH_SIZE
+
+    on_progress(faits, total) ne compte que les morceaux à analyser. Si should_stop() devient vrai,
+    les analyses terminées sont enregistrées puis AnalysisCancelled est levée.
     """
+
+    def check_stop(analyzed: int = 0) -> None:
+        if should_stop and should_stop():
+            raise AnalysisCancelled(analyzed)
+
     # 1. Récupère ou calcule le hash de tous les fichiers
     file_metas = {}
     for path in path_dict:
+        check_stop()
         f = Path(path)
         if not f.is_file():
             continue
         h = track_hashes.get(path) if track_hashes else None
         if not h:
-            h = get_file_hash(path)
+            try:
+                h = get_file_hash(path)
+            except (OSError, ValueError) as e:
+                logger.warning(f"Lecture impossible : {path} ({e})")
+                continue
         file_metas[path] = {"hash": h, "file": f}
 
     # 2. Une seule requête pour tout ce qui est déjà en base
@@ -352,7 +399,7 @@ def process_files_batch(
 
     # 3. Sépare connus / inconnus
     results = {}  # {path: vector}
-    to_insert = []
+    unknown = []
 
     for path, meta in file_metas.items():
         h = meta["hash"]
@@ -363,32 +410,66 @@ def process_files_batch(
                 table.update(where=f"file_hash = '{h}'", values={"file_path": path})
             results[path] = np.array(row["vector"], dtype=np.float32)
         else:
-            # À calculer — retourne (embedding, taggram)
-            result = compute_embedding(path, session)
-            if result is not None:
-                vector, taggram = result
-                results[path] = vector
-                to_insert.append(
-                    {
-                        "file_name": meta["file"].name,
-                        "file_path": path,
-                        "file_hash": h,
-                        "file_size_bytes": meta["file"].stat().st_size,
-                        "taggram": taggram,
-                        "vector": vector,
-                    }
-                )
+            unknown.append(path)
 
-    # 4. Un seul insert pour tous les nouveaux
-    if to_insert:
-        table.add(to_insert)
+    # 4. Analyse les nouveaux, écrits par lots
+    to_insert = []
+    analyzed = 0
+    try:
+        for done, path in enumerate(unknown):
+            check_stop(analyzed)
+            if on_progress:
+                on_progress(done, len(unknown))
+            row = _analyze_file(path, file_metas[path], session)
+            if row is None:
+                continue
+            results[path] = row["vector"]
+            to_insert.append(row)
+            analyzed += 1
+            if len(to_insert) >= INSERT_BATCH_SIZE:
+                pending, to_insert = to_insert, []
+                table.add(pending)
+        check_stop(analyzed)
+        if unknown and on_progress:
+            on_progress(len(unknown), len(unknown))
+    finally:
+        # Aussi en cas d'arrêt ou d'erreur : une analyse terminée n'est jamais perdue.
+        if to_insert:
+            table.add(to_insert)
 
+    if analyzed:
         if not has_vector_index(table) and len(table) >= 500:
             from lancedb.index import IvfPq
 
             table.create_index(vector_column_name="vector", config=IvfPq(distance_type="cosine"))
 
     return results  # {path: vector}
+
+
+def _analyze_file(path: str, meta: dict, session: ort.InferenceSession) -> Optional[dict]:
+    """Analyse un morceau et retourne sa ligne pour la base, ou None s'il est inutilisable."""
+    try:
+        # Retourne (embedding, taggram)
+        result = compute_embedding(path, session)
+        size = meta["file"].stat().st_size
+    except FFmpegMissingError:
+        raise  # Aucun morceau ne pourrait être analysé
+    except Exception:
+        # Un fichier défectueux ne doit pas interrompre l'analyse des autres.
+        logger.exception(f"Analyse impossible, morceau ignoré : {path}")
+        return None
+    if result is None:
+        logger.warning(f"Aucun son exploitable, morceau ignoré : {path}")
+        return None
+    vector, taggram = result
+    return {
+        "file_name": meta["file"].name,
+        "file_path": path,
+        "file_hash": meta["hash"],
+        "file_size_bytes": size,
+        "taggram": taggram,
+        "vector": vector,
+    }
 
 
 def audio_to_musicnn_batch(
@@ -417,11 +498,10 @@ def audio_to_musicnn_batch(
     mel = librosa.feature.melspectrogram(y=audio, sr=sr, n_fft=n_fft, hop_length=hop_length, n_mels=n_mels, power=2.0)
 
     # LOG COMPRESSION
+    # Identique à l'entraînement de MusiCNN (jordipons/musicnn, extractor.py ;
+    # Essentia, TensorflowInputMusiCNN) : log10(10000 * mel + 1), sans écrêtage.
 
-    mel = librosa.power_to_db(mel, ref=1.0)
-
-    # Normalisation approximative entre 0 et 1
-    mel = np.clip((mel + 80.0) / 80.0, 0.0, 1.0)
+    mel = np.log10(10000.0 * mel + 1.0)
 
     # PATCH EXTRACTION
 
@@ -471,6 +551,8 @@ def compute_embedding(path: str, session: ort.InferenceSession) -> Optional[tupl
     # LOAD AUDIO
 
     audio = load_audio(path, sr=16000)
+    if audio.size == 0:
+        return None
 
     # GLOBAL RMS NORMALIZATION
 
@@ -491,6 +573,7 @@ def compute_embedding(path: str, session: ort.InferenceSession) -> Optional[tupl
 
     # SEGMENTS REPRESENTATIFS
 
+    mark_analysis_started()
     segments = extract_representative_batch(audio, sr=16000, segment_duration=10)
 
     if segments is None:
@@ -514,11 +597,18 @@ def compute_embedding(path: str, session: ort.InferenceSession) -> Optional[tupl
         all_patches.append(patches)
         patch_counts.append(patches.shape[0])
 
+    mark_analysis_succeeded()
+
     # CONCATENATION GLOBALE (pour éviter les appels multiples à ONNX Runtime)
     all_patches = np.concatenate(all_patches, axis=0)
 
-    # ONNX — récupération des deux sorties en un seul appel
-    raw_taggrams, raw_embeddings = session.run([taggram_name, embedding_name], {input_name: all_patches})
+    # ONNX — récupération des deux sorties, par petits lots
+    outputs = [
+        session.run([taggram_name, embedding_name], {input_name: all_patches[i : i + INFERENCE_BATCH_SIZE]})
+        for i in range(0, len(all_patches), INFERENCE_BATCH_SIZE)
+    ]
+    raw_taggrams = np.concatenate([out[0] for out in outputs])
+    raw_embeddings = np.concatenate([out[1] for out in outputs])
 
     # Moyenne par segment puis moyenne globale
     segment_embeddings = []
@@ -623,6 +713,8 @@ def recommend_playlist(
     table: lancedb.table.Table,
     lambda_mmr: float = 0.7,
     track_hashes: dict[str, str] | None = None,
+    on_progress: Optional[Callable[[int, int], None]] = None,
+    should_stop: Optional[Callable[[], bool]] = None,
 ) -> list[str]:
     """
     Génère une playlist complète (tous les non-likés du dictionnaire)
@@ -634,6 +726,7 @@ def recommend_playlist(
         table: Table LanceDB
         lambda_mmr: Ratio MMR (0.7 = 70% pertinence, 30% diversité)
         track_hashes: Dictionnaire optionnel {chemin_fichier: file_hash} précalculé à l'import
+        on_progress, should_stop: voir process_files_batch
 
     Returns:
         Liste des chemins des chansons recommandées (tous les non-likés, classés)
@@ -641,7 +734,10 @@ def recommend_playlist(
 
     # Traite tous les fichiers en batch pour récupérer ou calculer leurs
     # vecteurs, et les stocker en base si besoin
-    all_vectors = process_files_batch(path_dict, session, table, track_hashes=track_hashes)  # {path: vector}
+    with background_priority():
+        all_vectors = process_files_batch(
+            path_dict, session, table, track_hashes=track_hashes, on_progress=on_progress, should_stop=should_stop
+        )  # {path: vector}
     liked_vectors = [all_vectors[path] for path, liked in path_dict.items() if liked and path in all_vectors]
 
     if not liked_vectors:
@@ -650,8 +746,8 @@ def recommend_playlist(
     # Calcule le vecteur moyen des likés
     mean_vector = l2_normalize(np.mean(np.stack(liked_vectors), axis=0))
 
-    # Construit la liste de tous les fichiers avec leurs vecteurs
-    candidates = [{"file_path": path, "vector": all_vectors[path]} for path in path_dict.keys()]
+    # Fichiers avec leurs vecteurs ; ceux qui sont absents du disque ou illisibles sont écartés
+    candidates = [{"file_path": path, "vector": all_vectors[path]} for path in path_dict if path in all_vectors]
 
     # Applique MMR pour classer TOUS les fichiers
     ranked = mmr_ranking(mean_vector, candidates, lambda_param=lambda_mmr)
@@ -662,143 +758,12 @@ def recommend_playlist(
     return playlist_paths
 
 
-def _get_existing_tables(db) -> list[str]:
-    """Helper pour récupérer la liste des tables LanceDB sans déclencher de DeprecationWarning."""
-    import warnings
-
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore", DeprecationWarning)
-        if hasattr(db, "table_names"):
-            return list(db.table_names())
-    return []
-
-
-def _detect_schema_version(table) -> str:
-    """Détecte la version du schéma de la table LanceDB.
-
-    Returns:
-        'v1' : ancien schéma (title, artist, duration_seconds, pas de taggram)
-        'v2' : nouveau schéma (taggram[50], pas de title/artist/duration_seconds)
-        'unknown' : schéma non reconnu
-    """
-    col_names = {field.name for field in table.schema}
-    has_taggram = "taggram" in col_names
-    has_legacy = "title" in col_names or "artist" in col_names or "duration_seconds" in col_names
-
-    if has_taggram and not has_legacy:
-        return "v2"
-    if has_legacy and not has_taggram:
-        return "v1"
-    if has_taggram and has_legacy:
-        return "v1_mixed"  # Transition partielle
-    return "unknown"
-
-
-def _migrate_v1_to_v2(db, table) -> "lancedb.table.Table":
-    """Migre la table audio_embeddings du schéma v1 (legacy) vers le schéma v2 (actuel).
-
-    Stratégie :
-        1. Sauvegarde de l'ancienne table sous audio_embeddings_backup_v1
-        2. Récupération de toutes les lignes migrables (celles qui ont un vecteur valide)
-        3. Suppression de l'ancienne table
-        4. Recréation avec le nouveau schéma via TrackEmbeddingModel
-        5. Insertion des lignes récupérées avec un taggram vide (zeros)
-        6. En cas d'échec, la sauvegarde reste intacte pour rollback manuel
-
-    Returns:
-        La nouvelle table migrée.
-    """
-    import logging
-
-    log = logging.getLogger("aic.migration")
-
-    log.info("[MIGRATION] Schéma v1 détecté. Début de la migration vers v2...")
-
-    # 1. Sauvegarde : copie vers une table backup
-    backup_name = "audio_embeddings_backup_v1"
-    try:
-        existing_tables = _get_existing_tables(db)
-        if backup_name in existing_tables:
-            log.info(f"[MIGRATION] Backup '{backup_name}' déjà présent — sauvegarde ignorée.")
-        else:
-            old_rows = table.search().limit(100_000).to_list()
-            if old_rows:
-                db.create_table(backup_name, data=old_rows, exist_ok=True)
-                log.info(f"[MIGRATION] {len(old_rows)} lignes sauvegardées dans '{backup_name}'.")
-            else:
-                log.info("[MIGRATION] Table vide, pas de sauvegarde nécessaire.")
-    except Exception as backup_err:
-        log.warning(f"[MIGRATION] Sauvegarde échouée (non bloquant) : {backup_err}")
-
-    # 2. Récupération des lignes migrables
-    migrated_rows = []
-    try:
-        old_rows = table.search().limit(100_000).to_list()
-        for row in old_rows:
-            vec = row.get("vector")
-            if vec is None:
-                continue
-            vec_arr = np.array(vec, dtype=np.float32)
-            if vec_arr.shape != (200,):
-                continue
-            # Taggram vide (zeros) — sera recalculé lors de la prochaine recommandation
-            taggram = np.zeros(50, dtype=np.float32)
-            migrated_rows.append(
-                {
-                    "file_hash": row.get("file_hash", ""),
-                    "file_name": row.get("file_name", ""),
-                    "file_path": row.get("file_path", ""),
-                    "file_size_bytes": int(row.get("file_size_bytes", 0)),
-                    "taggram": taggram,
-                    "vector": vec_arr,
-                }
-            )
-        log.info(f"[MIGRATION] {len(migrated_rows)}/{len(old_rows)} lignes récupérées pour migration.")
-    except Exception as read_err:
-        log.error(f"[MIGRATION] Erreur lecture ancienne table : {read_err}")
-        migrated_rows = []
-
-    # 3. Suppression de l'ancienne table et recréation avec le nouveau schéma
-    try:
-        db.drop_table("audio_embeddings")
-    except Exception as drop_err:
-        log.error(f"[MIGRATION] Impossible de supprimer l'ancienne table : {drop_err}")
-        raise RuntimeError(f"Migration annulée : suppression échouée — {drop_err}")
-
-    from schema import TrackEmbeddingModel
-
-    new_table = db.create_table("audio_embeddings", schema=TrackEmbeddingModel, exist_ok=False)
-
-    # 4. Insertion des lignes migrées
-    if migrated_rows:
-        try:
-            new_table.add(migrated_rows)
-            log.info(f"[MIGRATION] {len(migrated_rows)} lignes insérées dans la nouvelle table v2.")
-            log.info(f"[MIGRATION] Migration terminée : {len(migrated_rows)} entrées conservées.")
-        except Exception as insert_err:
-            log.error(f"[MIGRATION] Insertion échouée : {insert_err}")
-            # La table est vide mais valide — pas de rollback automatique
-            log.warning(
-                f"[MIGRATION] AVERTISSEMENT : Insertion échouée ({insert_err}). La table est vide. Rollback : renommer {backup_name}."
-            )
-    else:
-        log.info("[MIGRATION] Aucune ligne à migrer. Nouvelle table vide créée.")
-
-    return new_table
-
-
 def initialize_database(db_path: str) -> lancedb.table.Table:
     """
     Initialise la connexion à LanceDB et retourne la table d'embeddings.
 
-    Gestion du cycle de vie complet :
-    - Si la table n'existe pas → création avec le schéma actuel (v2)
-    - Si la table existe avec le schéma v1 (legacy) → migration automatique vers v2
-    - Si la table existe avec le schéma v2 → ouverture directe (idempotent)
-
-    Migration v1→v2 :
-    - v1 : file_hash, file_name, file_path, file_size_bytes, vector[200], title, artist, duration_seconds
-    - v2 : file_hash, file_name, file_path, file_size_bytes, taggram[50], vector[200]
+    La table est créée si elle n'existe pas. Les tables d'anciens prétraitements sont laissées
+    intactes mais ignorées : leurs morceaux sont réanalysés à la prochaine recommandation.
     """
 
     import lancedb
@@ -811,18 +776,10 @@ def initialize_database(db_path: str) -> lancedb.table.Table:
     result = db.list_tables()
     existing_tables = result.tables if hasattr(result, "tables") else result
 
-    if "audio_embeddings" not in existing_tables:
-        # Première utilisation : création directe avec le schéma v2
-
-        table = db.create_table("audio_embeddings", schema=TrackEmbeddingModel, exist_ok=True)
+    if EMBEDDINGS_TABLE in existing_tables:
+        table = db.open_table(EMBEDDINGS_TABLE)
     else:
-        table = db.open_table("audio_embeddings")
-        version = _detect_schema_version(table)
-
-        if version in ("v1", "v1_mixed", "unknown"):
-            # Migration nécessaire
-            table = _migrate_v1_to_v2(db, table)
-        # version == "v2" → table déjà à jour, rien à faire
+        table = db.create_table(EMBEDDINGS_TABLE, schema=TrackEmbeddingModel, exist_ok=True)
 
     # Index scalaire sur file_hash (idempotent, <1ms si déjà indexé)
     # list_indices() renvoie des objets
@@ -832,9 +789,7 @@ def initialize_database(db_path: str) -> lancedb.table.Table:
         if not has_hash:
             table.create_index("file_hash", config=BTree(), replace=True)
     except Exception as e:
-        import logging
-
-        logging.getLogger("aic.extraction").warning(f"[DB] Index erreur: {e}")
+        logger.warning(f"[DB] Index erreur: {e}")
 
     return table
 

@@ -8,6 +8,8 @@ import flet as ft
 from core.state import app_state
 from controllers.library_controller import LibraryController
 from controllers.recommendation_controller import RecommendationController
+from domain.session import MIN_WINDOW_HEIGHT, MIN_WINDOW_WIDTH
+from repositories.session_repository import SessionRepository
 from services.ai_engine_service import AIEngineService
 from services.database_service import DatabaseService
 from ui.components.result_dialog import ResultDialog
@@ -15,26 +17,28 @@ from ui.components.splash_screen import SplashScreen
 from ui.design_system import get_dark_theme, get_light_theme
 from ui.design_system.colors import ObsidianColors
 from ui.views.main_layout import MainLayout
+from utils.numba_cache import configure_numba_cache
 from utils.path_utils import setup_logging, get_asset_path, write_crash_log, open_folder
 
 # Initialisation du logger applicatif centralisé
 logger = setup_logging()
 
-# ── Configuration du cache Numba cross-plateforme (Windows, macOS, Linux) ──────
-if os.name == "nt":
-    _base_cache = pathlib.Path(os.environ.get("LOCALAPPDATA") or pathlib.Path.home() / "AppData" / "Local")
-elif sys.platform == "darwin":
-    _base_cache = pathlib.Path.home() / "Library" / "Caches"
-else:  # Linux / Unix
-    _xdg_cache = os.environ.get("XDG_CACHE_HOME")
-    _base_cache = pathlib.Path(_xdg_cache) if _xdg_cache else pathlib.Path.home() / ".cache"
+# Avant tout import de Numba (chargé par librosa à la première analyse)
+configure_numba_cache()
 
-_aic_numba_cache = _base_cache / "AIC" / "numba_cache"
-try:
-    _aic_numba_cache.mkdir(parents=True, exist_ok=True)
-    os.environ.setdefault("NUMBA_CACHE_DIR", str(_aic_numba_cache))
-except Exception:
-    pass  # Fallback silencieux : Numba utilisera le répertoire par défaut
+
+_session_repository = None
+
+
+def _restore_session_once() -> None:
+    """Recharge la bibliothèque et active la sauvegarde automatique, une seule fois par processus."""
+    global _session_repository
+    # Les captures d'écran et l'autotest ne doivent ni montrer ni modifier la vraie bibliothèque.
+    if _session_repository is not None or os.environ.get("AIC_CAPTURE_MODE") == "1" or os.environ.get("AIC_SELF_TEST"):
+        return
+    _session_repository = SessionRepository(app_state)
+    _session_repository.load()
+    _session_repository.start_autosave()
 
 
 def _handle_uncaught_exception(exc_type, exc_value, exc_traceback):
@@ -64,6 +68,8 @@ threading.excepthook = _handle_thread_exception
 def main(page: ft.Page) -> None:
     """Initialise la page Flet, les services et les événements UI."""
     try:
+        _restore_session_once()
+
         page.title = "AIC — Audio Intelligence Companion"
         page.bgcolor = ObsidianColors.BG_DARK  # Dark background during splash
         page.theme_mode = ft.ThemeMode.DARK
@@ -90,10 +96,17 @@ def main(page: ft.Page) -> None:
 
         page.theme = get_light_theme()
         page.dark_theme = get_dark_theme()
-        page.window.width = app_state.session.window_width
-        page.window.height = app_state.session.window_height
-        page.window.min_width = 850
-        page.window.min_height = 600
+        page.window.min_width = MIN_WINDOW_WIDTH
+        page.window.min_height = MIN_WINDOW_HEIGHT
+
+        def handle_window_event(e) -> None:
+            if e.type == ft.WindowEventType.RESIZED and not page.window.maximized and not page.window.full_screen:
+                width, height = int(page.window.width or 0), int(page.window.height or 0)
+                if width >= MIN_WINDOW_WIDTH and height >= MIN_WINDOW_HEIGHT:
+                    app_state.session.window_width = width
+                    app_state.session.window_height = height
+
+        page.window.on_event = handle_window_event
         page.padding = 0
 
         ai_service = AIEngineService()
@@ -123,6 +136,13 @@ def main(page: ft.Page) -> None:
                 page.update()
             except Exception:
                 pass
+
+        def on_import_error(err: str) -> None:
+            async def _show_import_error() -> None:
+                layout.library_view.set_loading(False)
+                _show_toast(f"Échec de l'import : {err[:120]}", is_error=True, duration=6000)
+
+            page.run_task(_show_import_error)
 
         async def handle_pick_files() -> None:
             if app_state.is_processing:
@@ -156,7 +176,7 @@ def main(page: ft.Page) -> None:
 
                 page.run_task(_finish)
 
-            library_controller.import_files_async(file_paths, on_complete=on_complete_files)
+            library_controller.import_files_async(file_paths, on_complete=on_complete_files, on_error=on_import_error)
 
         async def handle_pick_folder() -> None:
             if app_state.is_processing:
@@ -184,7 +204,9 @@ def main(page: ft.Page) -> None:
 
                 page.run_task(_finish)
 
-            library_controller.import_folder_async(folder_path, on_complete=on_complete_folder)
+            library_controller.import_folder_async(
+                folder_path, on_complete=on_complete_folder, on_error=on_import_error
+            )
 
         def handle_like_track(file_path: str) -> None:
             if app_state.is_processing:
@@ -218,15 +240,37 @@ def main(page: ft.Page) -> None:
             if app_state.library.total_tracks_count == 0:
                 _show_toast("La bibliothèque est déjà vide.", is_error=False)
                 return
-            library_controller.reset_library()
-            _show_toast("Bibliothèque réinitialisée.")
+
+            def _confirm(_e) -> None:
+                page.pop_dialog()
+                library_controller.reset_library()
+                _show_toast("Bibliothèque réinitialisée.")
+
+            page.show_dialog(
+                ft.AlertDialog(
+                    modal=True,
+                    title=ft.Text("Réinitialiser la bibliothèque ?"),
+                    content=ft.Text(
+                        f"{app_state.library.total_tracks_count} morceau(x) et "
+                        f"{app_state.library.liked_tracks_count} like(s) seront retirés d'AIC. "
+                        "Cette action est irréversible. Vos fichiers audio ne sont pas supprimés."
+                    ),
+                    actions=[
+                        ft.TextButton(content="Annuler", on_click=lambda _e: page.pop_dialog()),
+                        ft.FilledButton(
+                            content="Réinitialiser",
+                            style=ft.ButtonStyle(bgcolor=ObsidianColors.ERROR_BG, color=ObsidianColors.TEXT_WHITE),
+                            on_click=_confirm,
+                        ),
+                    ],
+                )
+            )
 
         def handle_theme_toggle(_e) -> None:
-            current_mode = page.theme_mode
-            if current_mode == ft.ThemeMode.DARK:
-                new_mode = ft.ThemeMode.LIGHT
-            else:
-                new_mode = ft.ThemeMode.DARK
+            is_dark = page.theme_mode == ft.ThemeMode.DARK or (
+                page.theme_mode == ft.ThemeMode.SYSTEM and page.platform_brightness == ft.Brightness.DARK
+            )
+            new_mode = ft.ThemeMode.LIGHT if is_dark else ft.ThemeMode.DARK
             page.theme_mode = new_mode
             page.bgcolor = ft.Colors.SURFACE
             app_state.session.theme_mode = "light" if new_mode == ft.ThemeMode.LIGHT else "dark"
@@ -358,7 +402,7 @@ def main(page: ft.Page) -> None:
                 user_msg = err
                 if "no locator available" in err or "cannot cache function" in err:
                     user_msg = "Erreur de configuration du cache audio. Redémarrez l'application."
-                elif "FileNotFoundError" in err or "ffmpeg" in err.lower():
+                elif "FileNotFoundError" in err:
                     user_msg = "Fichier audio introuvable ou format non supporté."
                 elif "OutOfMemoryError" in err or "MemoryError" in err:
                     user_msg = "Mémoire insuffisante pour traiter les fichiers. Réduisez le nombre de morceaux."
@@ -371,7 +415,22 @@ def main(page: ft.Page) -> None:
 
                 page.run_task(_show_err)
 
-            rec_controller.run_recommendation_async(on_success=on_success, on_error=on_error)
+            def on_progress(_done: int, _total: int) -> None:
+                async def _show_progress() -> None:
+                    layout.action_bar.update_progress()
+
+                page.run_task(_show_progress)
+
+            def on_cancelled(analyzed: int) -> None:
+                async def _show_cancelled() -> None:
+                    kept = f" {analyzed} morceau(x) analysé(s) et conservé(s)." if analyzed else ""
+                    _show_toast(f"Analyse arrêtée.{kept}")
+
+                page.run_task(_show_cancelled)
+
+            rec_controller.run_recommendation_async(
+                on_success=on_success, on_error=on_error, on_progress=on_progress, on_cancelled=on_cancelled
+            )
 
         def _launch_vlc() -> None:
             if not app_state.session.last_generated_playlist_path:
@@ -408,6 +467,7 @@ def main(page: ft.Page) -> None:
             on_search=handle_search,
             on_start_recommendation=handle_start_recommendation,
             on_reset=handle_reset,
+            on_cancel=rec_controller.cancel_recommendation,
             on_theme_toggle=handle_theme_toggle,
             on_pick_export_folder=handle_pick_export_folder,
             on_play_track=handle_play_track,
@@ -422,7 +482,7 @@ def main(page: ft.Page) -> None:
                     layout.update_all()
                     page.update()
             except Exception:
-                pass
+                logger.exception("Échec de la mise à jour de l'interface")
 
         app_state.subscribe(on_state_change)
 
@@ -435,11 +495,15 @@ def main(page: ft.Page) -> None:
                 if splash_screen in root_stack.controls:
                     root_stack.controls.remove(splash_screen)
                     logger.info("SPLASH: REMOVED")
-                page.theme_mode = ft.ThemeMode.SYSTEM
+                page.theme_mode = ft.ThemeMode(app_state.session.theme_mode)
                 page.bgcolor = ft.Colors.SURFACE
                 root_stack.update()
                 layout.update_all()
                 page.update()
+                if os.environ.get("AIC_SELF_TEST"):
+                    from utils.self_test import run_and_exit
+
+                    threading.Thread(target=run_and_exit, args=(os.environ["AIC_SELF_TEST"],), daemon=True).start()
                 # Signal MAIN_UI_READY via fichier d'état (AIC_CAPTURE_MODE=1 uniquement)
                 if os.environ.get("AIC_CAPTURE_MODE") == "1":
                     _state_file = os.environ.get("AIC_STATE_FILE", "")
@@ -485,6 +549,11 @@ def main(page: ft.Page) -> None:
                 try:
                     if page.window:
                         await page.window.to_front()
+                        # Au démarrage, la fenêtre envoie sa taille par défaut et écraserait la nôtre :
+                        # on ne l'applique donc qu'une fois la fenêtre prête.
+                        page.window.width = app_state.session.window_width
+                        page.window.height = app_state.session.window_height
+                        page.update()
                 except Exception as focus_err:
                     logger.debug(f"window.to_front() non disponible sur cette plateforme : {focus_err}")
                 await splash_screen.start_animation_async()

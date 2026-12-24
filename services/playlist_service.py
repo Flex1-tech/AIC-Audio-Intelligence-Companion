@@ -1,6 +1,6 @@
 import time
-from typing import List, Tuple, Optional
-from providers.musicnn_provider import MusicnnProvider
+from typing import Callable, List, Tuple, Optional
+from providers.musicnn_provider import MusicnnProvider, musicnn_provider
 from repositories.track_repository import TrackRepository
 from core.state import app_state
 
@@ -21,12 +21,17 @@ class PlaylistService:
         export_service: PlaylistExportService = None,
         playback_service: PlaybackService = None,
     ):
-        self.provider = provider or MusicnnProvider()
+        self.provider = provider or musicnn_provider
         self.repository = repository or TrackRepository()
         self.export_service = export_service or PlaylistExportService()
         self.playback_service = playback_service or PlaybackService()
 
-    def generate_recommendations(self, lambda_mmr: float = 0.7) -> List[str]:
+    def generate_recommendations(
+        self,
+        lambda_mmr: float = 0.7,
+        on_progress: Optional[Callable[[int, int], None]] = None,
+        should_stop: Optional[Callable[[], bool]] = None,
+    ) -> List[str]:
         """
         Déclenche l'inférence audio ONNX et l'algorithme MMR LanceDB.
         """
@@ -50,6 +55,8 @@ class PlaylistService:
             table=table,
             lambda_mmr=lambda_mmr,
             track_hashes=track_hashes,
+            on_progress=on_progress,
+            should_stop=should_stop,
         )
 
         duration_ms = (time.time() - start_time) * 1000.0

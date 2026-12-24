@@ -20,8 +20,8 @@
 #define MyAppName        "AIC"
 #define MyAppFullName    "AIC — Audio Intelligence Companion"
 #define MyAppPublisher   "Flex1 Tech"
-#define MyAppURL         "https://github.com/Flex1-tech/Local_Recommendation_Engine"
-#define MyAppSupportURL  "https://github.com/Flex1-tech/Local_Recommendation_Engine/issues"
+#define MyAppURL         "https://github.com/Flex1-tech/AIC-Audio-Intelligence-Companion"
+#define MyAppSupportURL  "https://github.com/Flex1-tech/AIC-Audio-Intelligence-Companion/issues"
 #define MyAppExeName     "AIC.exe"
 #define MyAppCopyright   "Copyright © 2026 Flex1 Tech"
 
@@ -47,6 +47,13 @@ AppCopyright={#MyAppCopyright}
 DefaultDirName={autopf}\{#MyAppName}
 DefaultGroupName={#MyAppFullName}
 AllowNoIcons=yes
+
+; Conditions d'utilisation, à accepter avant l'installation
+LicenseFile={#SourcePath}\..\LICENSE
+
+; Le journal de la v2.1.0 contient l'ordre d'effacer tout {app}. Par défaut (append), il serait conservé
+; après la mise à jour, et la désinstallation effacerait encore les fichiers personnels.
+UninstallLogMode=overwrite
 
 ; Sortie
 OutputDir={#SourcePath}\{#OutputDir}
@@ -100,6 +107,16 @@ Source: "{#SourcePath}\{#BuildDir}\*"; \
   DestDir: "{app}"; \
   Flags: ignoreversion recursesubdirs createallsubdirs; \
   Excludes: "*.pdb"
+Source: "{#SourcePath}\..\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#SourcePath}\..\THIRD_PARTY_NOTICES.md"; DestDir: "{app}"; Flags: ignoreversion
+
+; ---------------------------------------------------------------------------
+; Mise à jour : retire les bibliothèques de la version précédente, sinon les deux se mélangent.
+; Uniquement si AIC est déjà installé dans ce dossier.
+; ---------------------------------------------------------------------------
+[InstallDelete]
+Type: filesandordirs; Name: "{app}\site-packages"; Check: IsUpgrade
+Type: filesandordirs; Name: "{app}\app"; Check: IsUpgrade
 
 ; ---------------------------------------------------------------------------
 ; Raccourcis
@@ -131,8 +148,23 @@ Filename: "{app}\{#MyAppExeName}"; \
   Flags: nowait postinstall skipifsilent
 
 ; ---------------------------------------------------------------------------
-; Nettoyage à la désinstallation (données utilisateur exclues)
-; Le répertoire %APPDATA%\AIC n'est PAS supprimé (données utilisateur)
+; Désinstallation : seuls les fichiers posés par l'installateur sont retirés.
+; Ne PAS ajouter de [UninstallDelete] sur {app} : il effacerait aussi les fichiers personnels
+; si l'utilisateur a choisi un dossier existant. %APPDATA%\AIC (données utilisateur) est conservé.
 ; ---------------------------------------------------------------------------
-[UninstallDelete]
-Type: filesandordirs; Name: "{app}"
+[Code]
+var
+  Upgrading: Boolean;
+
+// Calculé une seule fois, avant toute suppression : [InstallDelete] efface les fichiers testés ici.
+procedure CurStepChanged(CurStep: TSetupStep);
+begin
+  if CurStep = ssInstall then
+    Upgrading := FileExists(ExpandConstant('{app}\{#MyAppExeName}')) and
+                 DirExists(ExpandConstant('{app}\site-packages\flet'));
+end;
+
+function IsUpgrade: Boolean;
+begin
+  Result := Upgrading;
+end;

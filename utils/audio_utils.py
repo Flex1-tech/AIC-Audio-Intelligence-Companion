@@ -15,6 +15,8 @@ Fonctions disponibles :
     - find_vlc()                 → str | None
 """
 
+import logging
+import os
 import sys
 import subprocess
 import platform
@@ -22,6 +24,14 @@ from pathlib import Path
 from shutil import which
 
 import fleep
+
+logger = logging.getLogger("AIC.audio")
+
+# Rempli par tools/fetch_ffmpeg.py avant la construction de l'application.
+HOMEBREW_PATH = "/opt/homebrew/bin:/usr/local/bin"
+VENDORED_FFMPEG_DIR = Path(__file__).resolve().parent.parent / "vendor" / "ffmpeg" / "bin"
+
+AUDIO_EXTENSIONS = {".mp3", ".m4a", ".aac", ".flac", ".wav", ".ogg", ".oga", ".opus", ".wma", ".aif", ".aiff"}
 
 
 def get_media_type(filepath):
@@ -42,11 +52,43 @@ def get_media_type(filepath):
 
 
 def is_audio_file(filepath):
-    """Retourne True si le fichier est reconnu comme audio ou vidéo par fleep."""
+    """
+    Premier tri rapide avant ffprobe, qui reste seul juge de la validité du contenu.
+
+    Une extension audio connue suffit : la signature des premiers octets rate des fichiers
+    valides (MP3 sans étiquette ID3, certains M4A). fleep ne sert que pour les autres extensions.
+    """
+    if Path(filepath).suffix.lower() in AUDIO_EXTENSIONS:
+        return True
     with open(filepath, "rb") as file:
         info = fleep.get(file.read(128))
     # Certains fichiers audio peuvent être classés comme vidéo
     return "audio" in info.type or "video" in info.type
+
+
+class FFmpegMissingError(RuntimeError):
+    """FFmpeg n'est ni livré avec l'application, ni installé sur le système."""
+
+    def __init__(self):
+        super().__init__("FFmpeg est introuvable. Réinstallez AIC, ou installez FFmpeg puis relancez l'application.")
+
+
+def find_media_tool(name):
+    """Retourne le chemin de 'ffmpeg' ou 'ffprobe' : version livrée avec AIC, sinon celle du système, sinon None."""
+    bundled = VENDORED_FFMPEG_DIR / (f"{name}.exe" if sys.platform == "win32" else name)
+    if bundled.is_file():
+        if not os.access(bundled, os.X_OK):
+            # Le droit d'exécution se perd quand l'application est empaquetée en zip.
+            try:
+                bundled.chmod(0o755)
+            except OSError:
+                return which(name)
+        return str(bundled)
+    found = which(name)
+    if not found and sys.platform == "darwin":
+        # Une application ouverte depuis le Finder ne reçoit pas le PATH du terminal.
+        found = which(name, path=HOMEBREW_PATH)
+    return found
 
 
 def run_ffprobe(cmd, timeout=5):
@@ -66,13 +108,13 @@ def is_valid_media(filepath):
     try:
         result = run_ffprobe(
             [
-                "ffprobe",
+                find_media_tool("ffprobe") or "ffprobe",
                 "-v",
                 "error",
                 "-select_streams",
                 "a:0",
                 "-show_entries",
-                "stream=codec_type",
+                "stream=codec_type,sample_rate",
                 "-of",
                 "default=noprint_wrappers=1:nokey=1",
                 filepath,
@@ -80,8 +122,11 @@ def is_valid_media(filepath):
         )
         if result.returncode != 0:
             return False
-        return result.stdout.strip().lower() == b"audio"
-    except Exception:
+        # Un fichier rempli de zéros est annoncé comme "mp3", mais avec une fréquence nulle.
+        fields = result.stdout.lower().split()
+        return fields[:1] == [b"audio"] and fields[1:2] != [b"0"]
+    except Exception as e:
+        logger.warning(f"Contenu non vérifié, fichier accepté : {filepath} ({type(e).__name__}: {e})")
         return True
 
 
