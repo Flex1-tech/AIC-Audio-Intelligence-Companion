@@ -1,7 +1,7 @@
 import flet as ft
 from ui.design_system.colors import ObsidianColors
 from ui.design_system.spacing import Radii, Spacing
-from ui.components.track_item import TrackItem
+from ui.components.track_list import TrackList
 from core.state import app_state
 
 
@@ -136,13 +136,6 @@ class LibraryView(ft.Container):
             on_select=self._handle_filter_toggle,
         )
 
-        # ── Liste scrollable des morceaux (ListView) ─────────────────────────
-        self.track_list = ft.ListView(
-            expand=True,
-            spacing=Spacing.SM,
-            padding=ft.Padding.only(right=6),
-        )
-
         # ── État Vide (Empty State) ──────────────────────────────────────────
         self.empty_state = ft.Container(
             content=ft.Column(
@@ -171,6 +164,16 @@ class LibraryView(ft.Container):
             padding=40,
         )
 
+        # ── Liste scrollable des morceaux ────────────────────────────────────
+        self.track_list = TrackList(
+            empty_state=self.empty_state,
+            on_like=self.on_like_track,
+            on_delete=self.on_delete_track,
+            on_play=self.on_play_track,
+            on_explore=self.on_explore_track,
+        )
+        self._shown_filter = None  # (recherche, likés uniquement) de la liste affichée
+
         self._is_loading = False
 
         super().__init__(
@@ -178,7 +181,7 @@ class LibraryView(ft.Container):
                 [
                     self.dropzone,
                     ft.Row([self.search_entry, self.filter_chip], spacing=12),
-                    ft.Container(content=self.track_list, expand=True),
+                    ft.Container(content=self.track_list, expand=True, padding=ft.Padding.only(right=6)),
                 ],
                 spacing=Spacing.MD,
                 expand=True,
@@ -217,12 +220,11 @@ class LibraryView(ft.Container):
             pass
 
     # ── Rafraîchissement de la liste ─────────────────────────────────────────
-    def refresh_tracks(self) -> None:
-        """Mise à jour réactive des items de morceaux dans la liste."""
+    def refresh_tracks(self, from_top: bool = False) -> None:
+        """Met à jour les morceaux affichés. Ne crée des lignes que pour ce qui tient à l'écran."""
         is_disabled = getattr(self, "_is_loading", False) or app_state.is_processing
         self._btn_files.disabled = is_disabled
         self._btn_folder.disabled = is_disabled
-        self.track_list.controls.clear()
         query = app_state.session.search_query.lower()
         liked_only = app_state.session.filter_liked_only
 
@@ -236,23 +238,15 @@ class LibraryView(ft.Container):
                 continue
             filtered_tracks.append(track)
 
-        if not filtered_tracks and not tracks:
-            self.track_list.controls.append(self.empty_state)
-        else:
-            for track in filtered_tracks:
-                item = TrackItem(
-                    track=track,
-                    on_like=self.on_like_track,
-                    on_delete=self.on_delete_track,
-                    on_play=self.on_play_track,
-                    on_explore=self.on_explore_track,
-                )
-                self.track_list.controls.append(item)
-
+        filter_changed = self._shown_filter != (query, liked_only)
+        self._shown_filter = (query, liked_only)
+        self.track_list.set_tracks(filtered_tracks, show_empty_state=not tracks, from_top=from_top or filter_changed)
         try:
             self.update()
         except RuntimeError:
-            pass
+            return  # Vue non affichée : sa liste commencera en haut
+        if filter_changed:
+            self.page.run_task(self.track_list.scroll_to, offset=0)
 
     def _handle_search_change(self, e) -> None:
         if self.on_search:

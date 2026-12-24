@@ -476,13 +476,23 @@ def main(page: ft.Page) -> None:
 
         splash_active = True
 
-        def on_state_change() -> None:
+        refresh_pending = False
+
+        async def _refresh_layout() -> None:
+            nonlocal refresh_pending
+            refresh_pending = False
             try:
-                if not splash_active:
-                    layout.update_all()
-                    page.update()
+                layout.update_all()
             except Exception:
                 logger.exception("Échec de la mise à jour de l'interface")
+
+        def on_state_change() -> None:
+            """Appelé depuis n'importe quel thread. Des changements rapprochés ne donnent qu'une mise à jour."""
+            nonlocal refresh_pending
+            if splash_active or refresh_pending:
+                return
+            refresh_pending = True
+            page.run_task(_refresh_layout)
 
         app_state.subscribe(on_state_change)
 
