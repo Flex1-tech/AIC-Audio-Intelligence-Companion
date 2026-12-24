@@ -153,8 +153,18 @@ Filename: "{app}\{#MyAppExeName}"; \
 ; si l'utilisateur a choisi un dossier existant. %APPDATA%\AIC (données utilisateur) est conservé.
 ; ---------------------------------------------------------------------------
 [Code]
+var
+  Upgrading: Boolean;
+
+// Calculé une seule fois, avant toute suppression : [InstallDelete] efface les fichiers testés ici.
+procedure CurStepChanged(CurStep: TSetupStep);
+begin
+  if CurStep = ssInstall then
+    Upgrading := FileExists(ExpandConstant('{app}\{#MyAppExeName}')) and
+                 DirExists(ExpandConstant('{app}\site-packages\flet'));
+end;
+
 function IsUpgrade: Boolean;
 begin
-  Result := FileExists(ExpandConstant('{app}\{#MyAppExeName}')) and
-            DirExists(ExpandConstant('{app}\site-packages\flet'));
+  Result := Upgrading;
 end;
