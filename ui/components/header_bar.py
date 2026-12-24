@@ -1,140 +1,88 @@
 import flet as ft
-from ui.design_system.colors import ObsidianColors
-from ui.design_system.spacing import Radii, Spacing
 from core.state import app_state
+from ui.components.buttons import menu_button
+from ui.components.logo import logo
+from ui.design_system.spacing import Radii, Spacing
 
 
 class HeaderBar(ft.Container):
-    """
-    Header principal avec logo AIC, badges de télémétrie IA et commutateur de thème.
+    """En-tête : logo, recherche et ajout de musique."""
 
-    Surface and border colours delegate to the theme via ft.Colors so that they
-    adapt when the user toggles the theme.  Brand-specific colours (PRIMARY,
-    SUCCESS, badge backgrounds) remain explicit because they are semantic design
-    decisions of the Obsidian Horizon system, not generic Material roles.
-    Text colours for PRIMARY and body content are removed so ft inherits
-    on_surface from the active ColorScheme.  TEXT_MUTED is kept explicit because
-    it represents a deliberate typographic hierarchy tier with no M3 equivalent.
-    """
+    def __init__(self, on_search=None, on_pick_folder=None, on_pick_files=None):
+        self.on_search = on_search
 
-    def __init__(self, on_theme_toggle=None):
-        self.on_theme_toggle = on_theme_toggle
-
-        # Badges d'état IA — M3 adaptive containers + Cyan (#30C4EF) for Tech/DB
-        self.onnx_badge = ft.Container(
-            content=ft.Row(
-                [
-                    ft.Icon(ft.Icons.AUTO_AWESOME, size=14, color=ObsidianColors.SUCCESS),
-                    ft.Text(
-                        "Musicnn ONNX",
-                        size=12,
-                        weight=ft.FontWeight.W_500,
-                        color=ft.Colors.ON_TERTIARY_CONTAINER,
-                    ),
-                ],
-                spacing=6,
-                alignment=ft.MainAxisAlignment.CENTER,
-            ),
-            padding=ft.Padding.symmetric(horizontal=10, vertical=4),
-            border_radius=Radii.FULL,
-            bgcolor=ft.Colors.TERTIARY_CONTAINER,
+        self.search_entry = ft.TextField(
+            hint_text="Rechercher un morceau",
+            prefix_icon=ft.Icons.SEARCH,
+            text_size=14,
+            height=40,
+            width=520,
+            content_padding=10,
+            filled=True,
+            fill_color=ft.Colors.SURFACE,
+            border_radius=Radii.BUTTON,
+            border_color=ft.Colors.OUTLINE,
+            focused_border_color=ft.Colors.PRIMARY,
+            on_change=self._handle_search_change,
         )
-
-        self.db_text = ft.Text(
-            "LanceDB Active",
-            size=12,
-            weight=ft.FontWeight.W_500,
-            color=ft.Colors.ON_SECONDARY_CONTAINER,
+        self.add_button = menu_button(
+            "Ajouter de la musique",
+            ft.Icons.ADD,
+            [
+                ("Un dossier", ft.Icons.FOLDER_OPEN, on_pick_folder),
+                ("Des fichiers", ft.Icons.AUDIO_FILE_OUTLINED, on_pick_files),
+            ],
+            tooltip="Ajouter un dossier ou des fichiers",
         )
-
-        self.db_badge = ft.Container(
-            content=ft.Row(
-                [
-                    ft.Icon(ft.Icons.STORAGE, size=14, color=ObsidianColors.ACCENT_CYAN),
-                    self.db_text,
-                ],
-                spacing=6,
-                alignment=ft.MainAxisAlignment.CENTER,
-            ),
-            padding=ft.Padding.symmetric(horizontal=10, vertical=4),
-            border_radius=Radii.FULL,
-            bgcolor=ft.Colors.SECONDARY_CONTAINER,
-        )
+        self._is_loading = False
 
         super().__init__(
             content=ft.Row(
                 [
-                    # Logo & Titre
                     ft.Row(
                         [
-                            ft.Container(
-                                content=ft.Icon(
-                                    ft.Icons.GRAPHIC_EQ,
-                                    size=22,
-                                    color=ObsidianColors.ACCENT_CYAN,  # Brand Cyan for AI structure logo
-                                ),
-                                padding=8,
-                                border_radius=Radii.SM,
-                                bgcolor=ft.Colors.SURFACE_CONTAINER_HIGH,
-                            ),
+                            logo(44),
                             ft.Column(
                                 [
+                                    ft.Text("AIC", size=16, font_family="Cinzel Decorative Bold"),
                                     ft.Text(
-                                        "AIC",
-                                        size=16,
-                                        font_family="Cinzel Decorative Bold",
-                                    ),
-                                    ft.Text(
-                                        "Audio Intelligence Companion",
-                                        size=11,
-                                        font_family="Cinzel Decorative Regular",
-                                        color=ft.Colors.ON_SURFACE_VARIANT,
+                                        "Audio Intelligence Companion", size=12, color=ft.Colors.ON_SURFACE_VARIANT
                                     ),
                                 ],
                                 spacing=0,
+                                alignment=ft.MainAxisAlignment.CENTER,
                             ),
                         ],
                         spacing=12,
                     ),
-                    # Center / Badges
-                    ft.Row(
-                        [
-                            self.onnx_badge,
-                            self.db_badge,
-                        ],
-                        spacing=10,
-                    ),
-                    # Action droite
-                    ft.Row(
-                        [
-                            ft.IconButton(
-                                icon=ft.Icons.BRIGHTNESS_4_OUTLINED,
-                                icon_size=18,
-                                tooltip="Changer le thème",
-                                mouse_cursor=ft.MouseCursor.CLICK,
-                                on_click=self._handle_theme_toggle,
-                                # no icon_color — inherits on_surface_variant from theme
-                            ),
-                        ],
-                        spacing=6,
-                    ),
+                    ft.Container(content=self.search_entry, expand=True, alignment=ft.Alignment.CENTER),
+                    self.add_button,
                 ],
-                alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+                spacing=Spacing.XL,
                 vertical_alignment=ft.CrossAxisAlignment.CENTER,
             ),
-            padding=ft.Padding.symmetric(horizontal=Spacing.LG, vertical=Spacing.MD),
-            bgcolor=ft.Colors.SURFACE_CONTAINER,  # = ObsidianColors.SURFACE_DARK via ColorScheme
-            border=ft.Border.only(bottom=ft.BorderSide(1, ft.Colors.OUTLINE)),  # = BORDER_DARK via ColorScheme
+            height=64,
+            padding=ft.Padding.only(left=14, right=20),
+            bgcolor=ft.Colors.SURFACE_CONTAINER,
+            border=ft.Border.only(bottom=ft.BorderSide(1, ft.Colors.OUTLINE)),
         )
 
-    def update_telemetry(self):
-        """Mise à jour réactive des badges."""
-        self.db_text.value = f"LanceDB ({app_state.total_embeddings_in_db} cache)"
+    def set_loading(self, loading: bool) -> None:
+        """Une sélection de fichiers est ouverte ou un import est en cours."""
+        self._is_loading = loading
+        self.update_state()
+
+    def update_state(self) -> None:
+        has_tracks = app_state.library.total_tracks_count > 0
+        self.search_entry.visible = has_tracks and app_state.session.active_nav_index == 0
+        self.add_button.visible = has_tracks  # Sinon, l'écran d'accueil propose déjà l'ajout
+        self.add_button.disabled = self._is_loading or app_state.is_processing
+        self.add_button.opacity = 0.5 if self.add_button.disabled else 1
         try:
             self.update()
         except RuntimeError:
             pass
 
-    def _handle_theme_toggle(self, e):
-        if self.on_theme_toggle:
-            self.on_theme_toggle(e)
+    def _handle_search_change(self, e) -> None:
+        if self.on_search:
+            self.on_search(e.control.value)

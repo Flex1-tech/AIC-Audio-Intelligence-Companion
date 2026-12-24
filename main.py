@@ -12,11 +12,13 @@ from domain.session import MIN_WINDOW_HEIGHT, MIN_WINDOW_WIDTH
 from repositories.session_repository import SessionRepository
 from services.ai_engine_service import AIEngineService
 from services.database_service import DatabaseService
+from ui.components.buttons import danger_button, secondary_button
 from ui.components.result_dialog import ResultDialog
 from ui.components.splash_screen import SplashScreen
 from ui.design_system import get_dark_theme, get_light_theme
 from ui.design_system.colors import ObsidianColors
 from ui.views.main_layout import MainLayout
+from utils.audio_utils import find_vlc
 from utils.numba_cache import configure_numba_cache
 from utils.path_utils import setup_logging, get_asset_path, write_crash_log, open_folder
 
@@ -115,19 +117,20 @@ def main(page: ft.Page) -> None:
         rec_controller = RecommendationController()
 
         file_picker = ft.FilePicker()
-        page.services.append(file_picker)
+        clipboard = ft.Clipboard()
+        page.services.extend([file_picker, clipboard])
 
         def _show_toast(message: str, is_error: bool = False, duration: int = 4000) -> None:
             """Affiche une notification toast dismissible (croix × uniquement) sur le thread UI."""
             snack = ft.SnackBar(
                 content=ft.Text(
                     message,
-                    color=ObsidianColors.TEXT_WHITE if is_error else ObsidianColors.BG_DARK,
+                    color=ObsidianColors.TEXT_WHITE if is_error else ft.Colors.ON_INVERSE_SURFACE,
                 ),
-                bgcolor=ObsidianColors.ERROR_BG if is_error else ObsidianColors.PRIMARY,
+                bgcolor=ObsidianColors.ERROR_BG if is_error else ft.Colors.INVERSE_SURFACE,
                 duration=duration,
                 show_close_icon=True,
-                close_icon_color=ObsidianColors.TEXT_WHITE if is_error else ObsidianColors.BG_DARK,
+                close_icon_color=ObsidianColors.TEXT_WHITE if is_error else ft.Colors.ON_INVERSE_SURFACE,
             )
             page.overlay.clear()
             page.overlay.append(snack)
@@ -139,7 +142,7 @@ def main(page: ft.Page) -> None:
 
         def on_import_error(err: str) -> None:
             async def _show_import_error() -> None:
-                layout.library_view.set_loading(False)
+                layout.set_loading(False)
                 _show_toast(f"Échec de l'import : {err[:120]}", is_error=True, duration=6000)
 
             page.run_task(_show_import_error)
@@ -148,29 +151,26 @@ def main(page: ft.Page) -> None:
             if app_state.is_processing:
                 _show_toast("Un traitement ou un import est déjà en cours. Veuillez patienter.", is_error=False)
                 return
-            layout.library_view.set_loading(True)
+            layout.set_loading(True)
             files = await file_picker.pick_files(
                 allow_multiple=True,
                 dialog_title="Sélectionner des fichiers audio pour AIC",
             )
             if not files:
-                layout.library_view.set_loading(False)
+                layout.set_loading(False)
                 return
 
             file_paths = [f.path for f in files if f.path]
             if not file_paths:
-                layout.library_view.set_loading(False)
+                layout.set_loading(False)
                 return
 
             _show_toast(f"Importation de {len(file_paths)} fichier(s)…")
 
             def on_complete_files(valid_count: int, invalid_count: int) -> None:
                 async def _finish() -> None:
-                    app_state.session.filter_liked_only = False
-                    app_state.session.search_query = ""
-                    layout.library_view.search_entry.value = ""
-                    layout.library_view.filter_chip.selected = False
-                    layout.library_view.set_loading(False)
+                    layout.clear_filters()
+                    layout.set_loading(False)
                     _show_toast(f"{valid_count} morceau(x) ajouté(s) ({invalid_count} ignoré(s))")
                     app_state.notify()
 
@@ -182,24 +182,21 @@ def main(page: ft.Page) -> None:
             if app_state.is_processing:
                 _show_toast("Un traitement ou un import est déjà en cours. Veuillez patienter.", is_error=False)
                 return
-            layout.library_view.set_loading(True)
+            layout.set_loading(True)
             folder_path = await file_picker.get_directory_path(
                 dialog_title="Sélectionner un dossier musical pour AIC",
             )
             if not folder_path:
-                layout.library_view.set_loading(False)
+                layout.set_loading(False)
                 return
 
-            _show_toast(f"Balayage du dossier : {folder_path}…")
+            _show_toast(f"Recherche dans : {folder_path}…")
 
             def on_complete_folder(valid_count: int, invalid_count: int) -> None:
                 async def _finish() -> None:
-                    app_state.session.filter_liked_only = False
-                    app_state.session.search_query = ""
-                    layout.library_view.search_entry.value = ""
-                    layout.library_view.filter_chip.selected = False
-                    layout.library_view.set_loading(False)
-                    _show_toast(f"{valid_count} morceau(x) indexé(s) depuis le dossier ({invalid_count} ignoré(s))")
+                    layout.clear_filters()
+                    layout.set_loading(False)
+                    _show_toast(f"{valid_count} morceau(x) ajouté(s) ({invalid_count} ignoré(s))")
                     app_state.notify()
 
                 page.run_task(_finish)
@@ -210,7 +207,7 @@ def main(page: ft.Page) -> None:
 
         def handle_like_track(file_path: str) -> None:
             if app_state.is_processing:
-                _show_toast("Impossible de modifier les likes pendant un traitement.", is_error=False)
+                _show_toast("Vous pourrez aimer des morceaux dès que le traitement sera terminé.", is_error=False)
                 return
             library_controller.toggle_like(file_path)
 
@@ -235,7 +232,7 @@ def main(page: ft.Page) -> None:
 
         def handle_reset() -> None:
             if app_state.is_processing:
-                _show_toast("Impossible de réinitialiser la bibliothèque pendant un traitement.", is_error=False)
+                _show_toast("Vous pourrez vider la bibliothèque dès que le traitement sera terminé.", is_error=False)
                 return
             if app_state.library.total_tracks_count == 0:
                 _show_toast("La bibliothèque est déjà vide.", is_error=False)
@@ -244,58 +241,67 @@ def main(page: ft.Page) -> None:
             def _confirm(_e) -> None:
                 page.pop_dialog()
                 library_controller.reset_library()
-                _show_toast("Bibliothèque réinitialisée.")
+                _show_toast("Bibliothèque vidée.")
 
             page.show_dialog(
                 ft.AlertDialog(
                     modal=True,
-                    title=ft.Text("Réinitialiser la bibliothèque ?"),
+                    title=ft.Text("Vider la bibliothèque ?"),
                     content=ft.Text(
                         f"{app_state.library.total_tracks_count} morceau(x) et "
-                        f"{app_state.library.liked_tracks_count} like(s) seront retirés d'AIC. "
+                        f"{app_state.library.liked_tracks_count} j'aime seront retirés d'AIC. "
                         "Cette action est irréversible. Vos fichiers audio ne sont pas supprimés."
                     ),
                     actions=[
-                        ft.TextButton(content="Annuler", on_click=lambda _e: page.pop_dialog()),
-                        ft.FilledButton(
-                            content="Réinitialiser",
-                            style=ft.ButtonStyle(bgcolor=ObsidianColors.ERROR_BG, color=ObsidianColors.TEXT_WHITE),
-                            on_click=_confirm,
-                        ),
+                        secondary_button("Annuler", on_click=lambda _e: page.pop_dialog()),
+                        danger_button("Vider", on_click=_confirm),
                     ],
                 )
             )
 
-        def handle_theme_toggle(_e) -> None:
-            is_dark = page.theme_mode == ft.ThemeMode.DARK or (
-                page.theme_mode == ft.ThemeMode.SYSTEM and page.platform_brightness == ft.Brightness.DARK
-            )
-            new_mode = ft.ThemeMode.LIGHT if is_dark else ft.ThemeMode.DARK
-            page.theme_mode = new_mode
-            page.bgcolor = ft.Colors.SURFACE
-            app_state.session.theme_mode = "light" if new_mode == ft.ThemeMode.LIGHT else "dark"
+        def handle_theme_change(mode: str) -> None:
+            app_state.session.theme_mode = mode
+            page.theme_mode = ft.ThemeMode(mode)
             page.update()
+
+        async def handle_pick_vlc() -> None:
+            files = await file_picker.pick_files(dialog_title="Sélectionner le programme VLC")
+            if files and files[0].path:
+                app_state.session.vlc_custom_path = files[0].path
+                layout.settings_view.refresh()
+
+        async def handle_copy_log() -> None:
+            if not app_state.action_history:
+                _show_toast("Le journal est vide.")
+                return
+            await clipboard.set(
+                "\n".join(
+                    f"[{log.formatted_time}] [{log.action_type}] {log.description}"
+                    for log in reversed(app_state.action_history)
+                )
+            )
+            _show_toast("Journal copié.")
 
         async def handle_pick_export_folder() -> None:
             folder_path = await file_picker.get_directory_path(
-                dialog_title="Sélectionner le dossier d'exportation des playlists",
+                dialog_title="Sélectionner le dossier des playlists",
             )
             if folder_path:
                 app_state.session.export_folder_path = folder_path
-                layout.settings_view.update_export_folder(folder_path)
-                _show_toast(f"Dossier d'exportation mis à jour : {folder_path}")
+                layout.settings_view.refresh()
+                _show_toast(f"Les playlists iront dans : {folder_path}")
 
         dialog = None  # Référence au modal actif (nécessaire pour update_export_location)
 
         def handle_start_recommendation() -> None:
             if app_state.is_processing:
-                _show_toast("Un calcul de recommandation est déjà en cours. Veuillez patienter.", is_error=False)
+                _show_toast("Une playlist est déjà en préparation. Veuillez patienter.", is_error=False)
                 return
             total_count = app_state.library.total_tracks_count
             liked_count = app_state.library.liked_tracks_count
             if total_count == 0:
                 _show_toast(
-                    "Aucune chanson dans la bibliothèque. Importez des fichiers audio pour commencer.",
+                    "Ajoutez d'abord de la musique.",
                     is_error=False,
                     duration=5000,
                 )
@@ -303,14 +309,14 @@ def main(page: ft.Page) -> None:
             if not app_state.library.is_recommendation_ready:
                 if liked_count == 0:
                     _show_toast(
-                        "Aucune chanson likée. Likez au moins 3 chansons pour générer une playlist.",
+                        "Aimez au moins 3 morceaux pour créer une playlist.",
                         is_error=False,
                         duration=5000,
                     )
                 else:
                     remaining = max(0, 3 - liked_count)
                     _show_toast(
-                        f"Vous avez {liked_count}/3 morceau(x) liké(s). Likez encore {remaining} morceau(x) pour générer la playlist.",
+                        f"Aimez encore {remaining} morceau(x) pour créer une playlist.",
                         is_error=False,
                         duration=5000,
                     )
@@ -354,18 +360,13 @@ def main(page: ft.Page) -> None:
                     def _do_set_as_default(folder: str) -> None:
                         """Mémorise le dossier actuel comme dossier d'export par défaut."""
                         rec_controller.set_default_export_folder(folder)
-                        layout.settings_view.update_export_folder(folder)
+                        layout.settings_view.refresh()
                         dialog.mark_as_default()
                         _show_toast(f"Dossier par défaut mis à jour : {folder}")
 
                     def _do_regenerate() -> None:
                         page.pop_dialog()
                         handle_start_recommendation()
-
-                    async def _do_change_library() -> None:
-                        """Ferme le modal et ouvre le sélecteur de bibliothèque musicale source."""
-                        page.pop_dialog()
-                        await handle_pick_folder()
 
                     # Détermine si l'export est dans le dossier par défaut persistant
                     is_default = (
@@ -380,7 +381,7 @@ def main(page: ft.Page) -> None:
                         file_path=export_res.file_path,
                         folder_path=export_res.folder_path,
                         playlist_paths=export_res.playlist_paths,
-                        lambda_mmr=app_state.session.lambda_mmr,
+                        window_height=page.height,
                         is_default_folder=is_default,
                         on_launch_vlc=_launch_vlc,
                         on_open_with=_open_with_playlist,
@@ -388,7 +389,6 @@ def main(page: ft.Page) -> None:
                         on_export_to=_do_export_to,
                         on_set_as_default=_do_set_as_default,
                         on_regenerate=_do_regenerate,
-                        on_change_library=_do_change_library,
                         on_close=lambda: page.pop_dialog(),
                         on_play_track=_play_playlist_track,
                         on_explore_track=_explore_playlist_track,
@@ -415,9 +415,9 @@ def main(page: ft.Page) -> None:
 
                 page.run_task(_show_err)
 
-            def on_progress(_done: int, _total: int) -> None:
+            def on_progress(done: int, total: int) -> None:
                 async def _show_progress() -> None:
-                    layout.action_bar.update_progress()
+                    layout.action_bar.update_progress(done, total)
 
                 page.run_task(_show_progress)
 
@@ -435,7 +435,7 @@ def main(page: ft.Page) -> None:
         def _launch_vlc() -> None:
             if not app_state.session.last_generated_playlist_path:
                 _show_toast(
-                    "Aucune playlist n'a encore été générée. Cliquez d'abord sur 'Générer la Playlist IA'.",
+                    "Créez d'abord une playlist.",
                     is_error=False,
                 )
                 return
@@ -468,21 +468,33 @@ def main(page: ft.Page) -> None:
             on_start_recommendation=handle_start_recommendation,
             on_reset=handle_reset,
             on_cancel=rec_controller.cancel_recommendation,
-            on_theme_toggle=handle_theme_toggle,
+            on_theme_change=handle_theme_change,
             on_pick_export_folder=handle_pick_export_folder,
+            on_pick_vlc=handle_pick_vlc,
+            on_copy_log=handle_copy_log,
             on_play_track=handle_play_track,
             on_explore_track=handle_explore_track,
         )
 
         splash_active = True
 
-        def on_state_change() -> None:
+        refresh_pending = False
+
+        async def _refresh_layout() -> None:
+            nonlocal refresh_pending
+            refresh_pending = False
             try:
-                if not splash_active:
-                    layout.update_all()
-                    page.update()
+                layout.update_all()
             except Exception:
                 logger.exception("Échec de la mise à jour de l'interface")
+
+        def on_state_change() -> None:
+            """Appelé depuis n'importe quel thread. Des changements rapprochés ne donnent qu'une mise à jour."""
+            nonlocal refresh_pending
+            if splash_active or refresh_pending:
+                return
+            refresh_pending = True
+            page.run_task(_refresh_layout)
 
         app_state.subscribe(on_state_change)
 
@@ -569,6 +581,7 @@ def main(page: ft.Page) -> None:
                 logger.info("Préchargement des ressources IA et base de données en arrière-plan...")
                 ai_service.preload_resources()
                 db_service.initialize_db()
+                app_state.detected_vlc_path = find_vlc() or ""
                 app_state.notify()
                 logger.info("Préchargement des ressources terminé avec succès.")
             except Exception as e:

@@ -29,20 +29,17 @@ class Track:
                 self.audio_format = p.suffix.lstrip(".").upper()
 
     @property
-    def formatted_size(self) -> str:
-        """Retourne la taille du fichier formatée (ex: 8.5 MB)."""
-        if self.file_size_bytes <= 0:
-            return "0 B"
-        size = float(self.file_size_bytes)
-        for unit in ["B", "KB", "MB", "GB"]:
-            if size < 1024.0:
-                return f"{size:.1f} {unit}"
-            size /= 1024.0
-        return f"{size:.1f} TB"
+    def title(self) -> str:
+        """Nom du fichier sans son extension."""
+        return Path(self.file_name).stem
 
     @property
-    def short_hash(self) -> str:
-        """Retourne un affichage court du hash BLAKE3."""
-        if not self.file_hash:
-            return "Non indexé"
-        return f"{self.file_hash[:8]}..."
+    def formatted_size(self) -> str:
+        """Taille du fichier (ex : 850 Ko, 8,5 Mo, 74 Mo)."""
+        size = max(0, self.file_size_bytes) / 1024
+        for unit in ("Ko", "Mo", "Go"):
+            if size < 1024 or unit == "Go":
+                break
+            size /= 1024
+        decimals = 1 if size < 10 and unit != "Ko" else 0
+        return f"{size:.{decimals}f} {unit}".replace(".", ",")

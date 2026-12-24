@@ -261,3 +261,22 @@ def test_interface_is_rebuilt_only_once(ready_library, monkeypatch):
     controller.import_files_async(["a.mp3"], on_complete=lambda *_a: done.set())
     assert done.wait(5)
     assert rebuilds == [True, False]  # début, puis fin de l'import
+
+
+def test_analysed_count_is_right_after_a_cancel(ready_library, monkeypatch):
+    from types import SimpleNamespace
+
+    from services.playlist_service import PlaylistService
+
+    def stopped(**_kwargs):
+        raise extraction.AnalysisCancelled(7)
+
+    monkeypatch.setattr(extraction, "recommend_playlist", stopped)
+    monkeypatch.setattr(app_state, "total_embeddings_in_db", 0)
+    service = PlaylistService(
+        provider=SimpleNamespace(get_session=lambda: None),
+        repository=SimpleNamespace(get_table=lambda: None, count_rows=lambda: 7),
+    )
+    with pytest.raises(extraction.AnalysisCancelled):
+        service.generate_recommendations()
+    assert app_state.total_embeddings_in_db == 7

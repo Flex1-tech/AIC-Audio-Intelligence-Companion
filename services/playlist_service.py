@@ -49,19 +49,22 @@ class PlaylistService:
         table = self.repository.get_table()
 
         # Exécution de recommend_playlist avec réutilisation du file_hash
-        recommended_paths = recommend_playlist(
-            path_dict=path_dict,
-            session=session,
-            table=table,
-            lambda_mmr=lambda_mmr,
-            track_hashes=track_hashes,
-            on_progress=on_progress,
-            should_stop=should_stop,
-        )
+        try:
+            recommended_paths = recommend_playlist(
+                path_dict=path_dict,
+                session=session,
+                table=table,
+                lambda_mmr=lambda_mmr,
+                track_hashes=track_hashes,
+                on_progress=on_progress,
+                should_stop=should_stop,
+            )
+        finally:
+            # Même arrêtée, une analyse conserve les morceaux déjà traités.
+            app_state.total_embeddings_in_db = self.repository.count_rows()
 
         duration_ms = (time.time() - start_time) * 1000.0
         app_state.last_inference_duration_ms = duration_ms
-        app_state.total_embeddings_in_db = self.repository.count_rows()
 
         # Mise à jour des scores MMR et du statut in_database des tracks
         for rank, path in enumerate(recommended_paths):

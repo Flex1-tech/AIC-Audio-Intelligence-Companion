@@ -35,9 +35,9 @@ class RecommendationController:
             return
 
         self._cancel_event.clear()
-        app_state.is_cancellable = True
+        app_state.is_analysing = app_state.is_cancellable = True
         app_state.is_processing = True
-        app_state.processing_status_message = "Calcul des embeddings MusiCNN & Ranking MMR..."
+        app_state.processing_status_message = "Préparation de la playlist…"
         app_state.notify()
 
         def _progress(done: int, total: int) -> None:
@@ -64,7 +64,7 @@ class RecommendationController:
                 # persist_as_default=True : mémorise le dossier d'export utilisé comme préférence persistante.
                 export_res = self.playlist_service.export_m3u8(playlist_paths, persist_as_default=True)
 
-                app_state.is_processing = app_state.is_cancellable = False
+                app_state.is_processing = app_state.is_analysing = app_state.is_cancellable = False
                 app_state.processing_status_message = "Prêt"
                 app_state.notify()
 
@@ -72,7 +72,7 @@ class RecommendationController:
                     on_success(export_res)
 
             except AnalysisCancelled as e:
-                app_state.is_processing = app_state.is_cancellable = False
+                app_state.is_processing = app_state.is_analysing = app_state.is_cancellable = False
                 app_state.processing_status_message = "Prêt"
                 app_state.log_action("RECOMMENDATION_CANCELLED", str(e))
                 if on_cancelled:
@@ -80,7 +80,7 @@ class RecommendationController:
 
             except Exception as e:
                 logger.exception("Échec de la recommandation")
-                app_state.is_processing = app_state.is_cancellable = False
+                app_state.is_processing = app_state.is_analysing = app_state.is_cancellable = False
                 app_state.processing_status_message = "Erreur"
                 app_state.log_action("RECOMMENDATION_ERROR", f"Erreur MMR : {e}")
                 app_state.notify()

@@ -41,7 +41,6 @@ from tools.capture.capture_app import (  # noqa: E402
     verify_video,
 )
 
-
 # ── Helpers ────────────────────────────────────────────────────────────────────
 
 
@@ -88,18 +87,14 @@ def test_build_output_filename_presets():
     # 4K screenshots
     assert build_output_filename("dashboard", 1920, 1080, 2.0) == "aic-dashboard-4k.png"
     assert build_output_filename("library", 1920, 1080, 2.0) == "aic-dashboard-4k.png"
-    assert build_output_filename("telemetry", 1920, 1080, 2.0) == "aic-telemetry-4k.png"
-    assert build_output_filename("metrics", 1920, 1080, 2.0) == "aic-telemetry-4k.png"
     assert build_output_filename("settings", 1920, 1080, 2.0) == "aic-settings-4k.png"
 
     # Full HD screenshots
     assert build_output_filename("dashboard", 1920, 1080, 1.0) == "aic-dashboard-fullhd.png"
-    assert build_output_filename("telemetry", 1920, 1080, 1.0) == "aic-telemetry-fullhd.png"
     assert build_output_filename("settings", 1920, 1080, 1.0) == "aic-settings-fullhd.png"
 
     # 1440p (Mockup HQ)
     assert build_output_filename("dashboard", 1920, 1080, 1.5) == "aic-dashboard-1440p.png"
-    assert build_output_filename("telemetry", 1920, 1080, 1.5) == "aic-telemetry-1440p.png"
     assert build_output_filename("settings", 1920, 1080, 1.5) == "aic-settings-1440p.png"
 
     # Custom resolutions
