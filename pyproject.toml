@@ -23,7 +23,7 @@ dependencies = [
     "blake3>=0.3.0",
     "fleep>=1.0.1",
     "librosa>=0.10.0",
-    "numpy>=1.23.0,<2.0.0",
+    "numpy>=1.23.0,<3.0.0",
     "scikit-learn>=1.2.0",
     "pydantic>=2.0.0",
 ]
