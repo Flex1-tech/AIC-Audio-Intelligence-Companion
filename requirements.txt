@@ -21,7 +21,7 @@ fleep>=1.0.1
 
 # Traitement audio et extraction de features
 librosa>=0.10.0
-numpy>=1.23.0,<2.0.0
+numpy>=1.23.0,<3.0.0
 
 # Algorithme MMR (Maximal Marginal Relevance)
 scikit-learn>=1.2.0
