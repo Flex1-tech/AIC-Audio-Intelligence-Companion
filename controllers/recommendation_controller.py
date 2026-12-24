@@ -32,6 +32,11 @@ class RecommendationController:
         def _worker():
             try:
                 playlist_paths = self.playlist_service.generate_recommendations(lambda_mmr=app_state.session.lambda_mmr)
+                if not playlist_paths:
+                    raise RuntimeError(
+                        "aucun morceau liké n'a pu être analysé. Vérifiez que les fichiers existent encore "
+                        "et que FFmpeg est installé."
+                    )
                 # Export automatique vers le dossier par défaut de la session.
                 # persist_as_default=True : mémorise le dossier d'export utilisé comme préférence persistante.
                 export_res = self.playlist_service.export_m3u8(playlist_paths, persist_as_default=True)
