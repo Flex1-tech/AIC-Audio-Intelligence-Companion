@@ -91,9 +91,6 @@ uv run python tools/capture/capture_app.py --full-hd
 # Tableau de bord / Bibliothèque musicale
 uv run python tools/capture/capture_app.py --4k --screen dashboard
 
-# Écran de télémétrie & métriques IA
-uv run python tools/capture/capture_app.py --4k --screen settings
-
 # Écran des réglages
 uv run python tools/capture/capture_app.py --4k --screen settings
 ```
