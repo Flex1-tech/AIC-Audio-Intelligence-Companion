@@ -76,7 +76,7 @@ class MainLayout(ft.Column):
         app_state.session.active_nav_index = index
         if index == 0:
             self.workspace_container.content = self.library_view
-            self.library_view.refresh_tracks()
+            self.library_view.refresh_tracks(from_top=True)  # Réaffichée, la liste repart du haut
         elif index == 1:
             self.workspace_container.content = self.metrics_view
             self.metrics_view.refresh_metrics()
