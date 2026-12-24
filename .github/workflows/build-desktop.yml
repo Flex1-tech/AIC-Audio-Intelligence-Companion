@@ -193,6 +193,11 @@ jobs:
           echo "Vérification pyproject.toml :"
           grep -A 2 -E "\[tool\.flet\.flutter\.pubspec\.dependency_overrides\]" pyproject.toml || true
 
+      # ── 7ter. FFmpeg livré avec l'application (Windows, Linux) ───────────────
+      - name: "Fetch bundled FFmpeg (LGPL)"
+        run: uv run python tools/fetch_ffmpeg.py
+        shell: bash
+
       # ── 8. Build ─────────────────────────────────────────────────────────────
       - name: "flet build ${{ matrix.platform }}"
         id: flet_build
@@ -206,6 +211,22 @@ jobs:
         shell: bash
         env:
           FLET_APP_NAME: "AIC"
+
+      # ── 8bis. Présence de FFmpeg dans l'application construite ───────────────
+      - name: "Verify bundled FFmpeg"
+        if: matrix.platform != 'macos'
+        shell: bash
+        run: |
+          uv run python - <<'EOF'
+          import pathlib, sys, zipfile
+          name = "ffmpeg.exe" if sys.platform == "win32" else "ffmpeg"
+          wanted = f"vendor/ffmpeg/bin/{name}"
+          root = pathlib.Path("build")
+          loose = [p for p in root.rglob(name) if p.as_posix().endswith(wanted)]
+          zipped = [z for z in root.rglob("app.zip") if any(n.endswith(wanted) for n in zipfile.ZipFile(z).namelist())]
+          print("FFmpeg :", loose + zipped)
+          sys.exit(0 if loose or zipped else "::error::FFmpeg absent de l'application construite")
+          EOF
 
       # ── 9. Embedded Bundle Hidden Native Resources Injection & Audit (Windows) ──
       - name: "Embedded Bundle Hidden Native Resources Injection & Audit"

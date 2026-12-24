@@ -15,6 +15,8 @@ Fonctions disponibles :
     - find_vlc()                 → str | None
 """
 
+import logging
+import os
 import sys
 import subprocess
 import platform
@@ -22,6 +24,11 @@ from pathlib import Path
 from shutil import which
 
 import fleep
+
+logger = logging.getLogger("AIC.audio")
+
+# Rempli par tools/fetch_ffmpeg.py avant la construction de l'application.
+VENDORED_FFMPEG_DIR = Path(__file__).resolve().parent.parent / "vendor" / "ffmpeg" / "bin"
 
 AUDIO_EXTENSIONS = {".mp3", ".m4a", ".aac", ".flac", ".wav", ".ogg", ".oga", ".opus", ".wma", ".aif", ".aiff"}
 
@@ -58,6 +65,27 @@ def is_audio_file(filepath):
     return "audio" in info.type or "video" in info.type
 
 
+class FFmpegMissingError(RuntimeError):
+    """FFmpeg n'est ni livré avec l'application, ni installé sur le système."""
+
+    def __init__(self):
+        super().__init__("FFmpeg est introuvable. Réinstallez AIC, ou installez FFmpeg puis relancez l'application.")
+
+
+def find_media_tool(name):
+    """Retourne le chemin de 'ffmpeg' ou 'ffprobe' : version livrée avec AIC, sinon celle du système, sinon None."""
+    bundled = VENDORED_FFMPEG_DIR / (f"{name}.exe" if sys.platform == "win32" else name)
+    if bundled.is_file():
+        if not os.access(bundled, os.X_OK):
+            # Le droit d'exécution se perd quand l'application est empaquetée en zip.
+            try:
+                bundled.chmod(0o755)
+            except OSError:
+                return which(name)
+        return str(bundled)
+    return which(name)
+
+
 def run_ffprobe(cmd, timeout=5):
     """Exécute une commande ffprobe et retourne le CompletedProcess."""
     kwargs = {
@@ -75,7 +103,7 @@ def is_valid_media(filepath):
     try:
         result = run_ffprobe(
             [
-                "ffprobe",
+                find_media_tool("ffprobe") or "ffprobe",
                 "-v",
                 "error",
                 "-select_streams",
@@ -92,7 +120,8 @@ def is_valid_media(filepath):
         # Un fichier rempli de zéros est annoncé comme "mp3", mais avec une fréquence nulle.
         fields = result.stdout.lower().split()
         return fields[:1] == [b"audio"] and fields[1:2] != [b"0"]
-    except Exception:
+    except Exception as e:
+        logger.warning(f"Contenu non vérifié, fichier accepté : {filepath} ({type(e).__name__}: {e})")
         return True
 
 

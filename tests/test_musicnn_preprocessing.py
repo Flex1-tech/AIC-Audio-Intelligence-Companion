@@ -87,13 +87,13 @@ def test_interrupted_analysis_keeps_finished_batches(tmp_path, monkeypatch):
 
     def fake_embedding(path, _session):
         if path == paths[4]:
-            raise RuntimeError("interruption")
+            raise KeyboardInterrupt
         return np.ones(200, dtype=np.float32), np.zeros(50, dtype=np.float32)
 
     monkeypatch.setattr(extraction, "compute_embedding", fake_embedding)
     table = extraction.initialize_database(str(tmp_path / "db"))
 
-    with pytest.raises(RuntimeError):
+    with pytest.raises(KeyboardInterrupt):
         extraction.process_files_batch(dict.fromkeys(paths, False), None, table)
     assert table.count_rows() == 4
 

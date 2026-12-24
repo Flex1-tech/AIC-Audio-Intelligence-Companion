@@ -8,7 +8,7 @@ from core.state import app_state
 from ui.design_system.colors import ObsidianColors
 from ui.design_system.spacing import Radii, Spacing
 
-logger = logging.getLogger("aic.ui.result_dialog")
+logger = logging.getLogger("AIC.ui.result_dialog")
 
 
 async def _await_coroutine(coro: Any) -> Any:

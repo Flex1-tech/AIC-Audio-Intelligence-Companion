@@ -24,7 +24,7 @@ import flet as ft
 from ui.design_system.colors import ObsidianColors
 from utils.path_utils import get_asset_path
 
-logger = logging.getLogger("aic.splash")
+logger = logging.getLogger("AIC.splash")
 
 # ── Configuration centralisée de l'animation (en pourcentages de total_ms) ───
 SPLASH_ANIMATION_CONFIG = {

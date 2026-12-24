@@ -22,6 +22,7 @@ class MainLayout(ft.Column):
         on_search=None,
         on_start_recommendation=None,
         on_reset=None,
+        on_cancel=None,
         on_theme_toggle=None,
         on_pick_export_folder=None,
         on_play_track=None,
@@ -51,6 +52,7 @@ class MainLayout(ft.Column):
         self.action_bar = ActionBar(
             on_start_recommendation=on_start_recommendation,
             on_reset=on_reset,
+            on_cancel=on_cancel,
         )
 
         super().__init__(

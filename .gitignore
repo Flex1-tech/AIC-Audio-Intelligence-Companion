@@ -72,3 +72,6 @@ data/
 # ── Outils d'analyse locale (non committés) ────────────────────────────────────
 graphify-out/
 AIC_Future.md
+
+# FFmpeg livré avec l'application (tools/fetch_ffmpeg.py)
+vendor/ffmpeg/

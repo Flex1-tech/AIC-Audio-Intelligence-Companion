@@ -4,7 +4,7 @@ from typing import List, Tuple
 from domain.track import Track
 from services.audio_validation_service import AudioValidationService
 
-log = logging.getLogger("aic.library")
+log = logging.getLogger("AIC.library")
 
 
 class LibraryService:
