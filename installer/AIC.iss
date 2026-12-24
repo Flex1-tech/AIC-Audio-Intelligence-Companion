@@ -51,6 +51,10 @@ AllowNoIcons=yes
 ; Conditions d'utilisation, à accepter avant l'installation
 LicenseFile={#SourcePath}\..\LICENSE
 
+; Le journal de la v2.1.0 contient l'ordre d'effacer tout {app}. Par défaut (append), il serait conservé
+; après la mise à jour, et la désinstallation effacerait encore les fichiers personnels.
+UninstallLogMode=overwrite
+
 ; Sortie
 OutputDir={#SourcePath}\{#OutputDir}
 OutputBaseFilename=AIC-Setup-{#MyAppVersion}
