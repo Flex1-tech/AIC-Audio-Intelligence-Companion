@@ -71,6 +71,8 @@ def _bundle(tmp_path):
         (app / "vendor/ffmpeg" / name).parent.mkdir(parents=True, exist_ok=True)
         (app / "vendor/ffmpeg" / name).touch()
     (tmp_path / "site-packages" / "flet").mkdir(parents=True)
+    (tmp_path / "site-packages" / "librosa" / "core").mkdir(parents=True)
+    (tmp_path / "site-packages" / "librosa" / "core" / "notation.py").touch()
     dist = tmp_path / "site-packages" / "flet-1.0.dist-info"
     dist.mkdir()
     (dist / "METADATA").write_text("Metadata-Version: 2.1\nName: flet\nVersion: 1.0\n")
@@ -98,6 +100,21 @@ def test_verify_rejects_wrong_content(tmp_path, monkeypatch, capsys, locked, ext
         with pytest.raises(SystemExit):
             release.verify(tmp_path)
         assert expected in capsys.readouterr().out
+
+
+def test_libraries_keep_their_sources_and_get_precompiled(tmp_path, monkeypatch, capsys):
+    _bundle(tmp_path)
+    monkeypatch.setattr(release, "runtime_requirements", lambda: [release.Requirement("flet==1.0")])
+    monkeypatch.setattr(release, "missing_native_files", lambda _s: [])
+    core = tmp_path / "site-packages" / "librosa" / "core"
+    release.complete(tmp_path)
+    assert (core / "notation.py").exists() and list(core.glob("__pycache__/notation.*.pyc"))
+
+    (core / "notation.py").unlink()
+    with pytest.raises(SystemExit):
+        release.verify(tmp_path)
+    assert "Numba" in capsys.readouterr().out
+    assert PYPROJECT["tool"]["flet"]["compile"]["packages"] is False
 
 
 def test_uninstall_never_wipes_the_install_folder():

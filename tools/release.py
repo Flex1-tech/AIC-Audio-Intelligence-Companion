@@ -5,7 +5,7 @@ Outils de construction et de publication, appelés par .github/workflows/build-d
 
   pin                 fige les dépendances de pyproject.toml sur uv.lock (flet build ne lit pas uv.lock)
   notices             met à jour la liste des bibliothèques de THIRD_PARTY_NOTICES.md
-  complete DOSSIER    ajoute à l'application les fichiers natifs que flet build a oubliés
+  complete DOSSIER    ajoute les fichiers natifs oubliés par flet build et précompile les bibliothèques
   verify DOSSIER      vérifie le contenu de l'application construite
   selftest PROGRAMME  lance l'application construite et lui fait analyser un son
 """
@@ -13,10 +13,12 @@ Outils de construction et de publication, appelés par .github/workflows/build-d
 from __future__ import annotations
 
 import argparse
+import compileall
 import importlib.metadata
 import json
 import os
 import pathlib
+import py_compile
 import re
 import shutil
 import subprocess
@@ -123,23 +125,32 @@ def missing_native_files(site_packages: pathlib.Path) -> list[tuple[pathlib.Path
 
 
 def complete(bundle: pathlib.Path) -> None:
-    for source, target in missing_native_files(find_site_packages(bundle)):
+    site_packages = find_site_packages(bundle)
+    for source, target in missing_native_files(site_packages):
         print(f"Ajouté : {target}")
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(source, target)
+    # Les sources restent (voir pyproject.toml), mais Program Files est en lecture seule :
+    # sans ces .pyc, Python recompilerait tout à chaque lancement.
+    mode = py_compile.PycInvalidationMode.UNCHECKED_HASH
+    compileall.compile_dir(site_packages, quiet=2, workers=0, invalidation_mode=mode)
 
 
 def verify(bundle: pathlib.Path) -> None:
     site_packages, app = find_site_packages(bundle), find_app(bundle)
     problems = []
 
-    unexpected = {p.name for p in app.iterdir()} - {
+    # .keep : fichier vide ajouté par flet build sous macOS
+    unexpected = {p.name for p in app.iterdir() if p.name != ".keep"} - {
         p.name
         for p in app.iterdir()
         if p.name in APP_ENTRIES or (p.suffix in (".py", ".pyc") and p.stem in APP_ENTRIES)
     }
     problems += [f"fichier de développement livré : {name}" for name in sorted(unexpected)]
     problems += [f"absent : {name}" for name in ("LICENSE", "THIRD_PARTY_NOTICES.md") if not (app / name).is_file()]
+
+    if not list(site_packages.glob("librosa/core/notation.py")):
+        problems.append("sources des bibliothèques absentes : Numba, donc l'analyse, ne fonctionnerait pas")
 
     if sys.platform != "darwin":
         suffix = ".exe" if sys.platform == "win32" else ""

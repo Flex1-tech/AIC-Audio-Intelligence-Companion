@@ -101,5 +101,9 @@ icon = "assets/icon.png"
 [tool.flet.cleanup]
 packages = false
 
+# Numba (utilisé par librosa) a besoin du code source des bibliothèques : sans lui, toute analyse échoue.
+[tool.flet.compile]
+packages = false
+
 [tool.flet.flutter.pubspec.dependency_overrides]
 jni = "^1.1.0"

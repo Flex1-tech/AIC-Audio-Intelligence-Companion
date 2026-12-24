@@ -180,9 +180,10 @@ jobs:
 
       # ── 9. Contenu de l'application ───────────────────────────────────────────
       # flet build oublie des DLL placées dans des dossiers cachés (ex. sklearn/.libs).
-      - name: "Add native files missed by flet build (Windows)"
-        if: matrix.platform == 'windows'
-        run: uv run python tools/release.py complete build/windows
+      # Pas sous macOS : modifier l'application invaliderait sa signature.
+      - name: "Add missing native files and precompile libraries"
+        if: matrix.platform != 'macos'
+        run: uv run python tools/release.py complete "${{ matrix.artifact_path }}"
         shell: bash
 
       - name: "Verify application content"
