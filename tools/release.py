@@ -180,6 +180,8 @@ def selftest(program: pathlib.Path, timeout: int = 180) -> None:
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
         report_path = pathlib.Path(tmp) / "rapport.json"
         env = {**os.environ, "AIC_SELF_TEST": str(report_path)}
+        if sys.platform == "darwin":
+            env["PATH"] = "/usr/bin:/bin:/usr/sbin:/sbin"  # comme une ouverture depuis le Finder
         process = subprocess.Popen([str(program.resolve())], env=env)
         try:
             process.wait(timeout)

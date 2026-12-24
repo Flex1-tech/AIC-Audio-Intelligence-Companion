@@ -203,7 +203,9 @@ jobs:
 
       - name: "Self-test (macOS)"
         if: matrix.platform == 'macos'
-        run: uv run python tools/release.py selftest build/macos/AIC.app/Contents/MacOS/AIC
+        run: |
+          brew install --quiet ffmpeg  # non livré sous macOS : installé comme le ferait l'utilisateur
+          uv run python tools/release.py selftest build/macos/AIC.app/Contents/MacOS/AIC
         shell: bash
 
       # ── 11. Bundle Size Measurement & Breakdown Audit ──────────────────────
