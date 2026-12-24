@@ -8,9 +8,9 @@
 [project]
 name            = "aic-audio-intelligence-companion"
 version         = "2.1.0"
-description     = "AIC — Moteur de recommandation musicale 100% local propulsé par ONNX, LanceDB et Flet."
+description     = "AIC - Moteur de recommandation musicale 100% local propulsé par ONNX, LanceDB et Flet."
 readme          = "README.md"
-license         = { text = "MIT" }
+license         = { text = "PolyForm Noncommercial 1.0.0" }
 requires-python = ">=3.12, <3.13"
 
 # ── Dépendances de production ────────────────────────────────────────────────

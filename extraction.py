@@ -15,6 +15,15 @@ if TYPE_CHECKING:
     import lancedb
     import onnxruntime as ort
 
+# Le nom de la table identifie le prétraitement audio utilisé pour calculer les vecteurs.
+# Des embeddings issus de prétraitements différents ne sont pas comparables : si
+# audio_to_musicnn_batch() change, il faut changer ce nom pour forcer une réanalyse.
+# L'ancienne table "audio_embeddings" (entrée en dB écrêtée, incorrecte) n'est plus lue.
+EMBEDDINGS_TABLE = "audio_embeddings_logmel"
+
+# Nombre de morceaux analysés entre deux écritures en base : limite la perte en cas d'interruption.
+INSERT_BATCH_SIZE = 25
+
 
 def extract_representative_batch(
     audio: np.ndarray,
@@ -333,7 +342,7 @@ def process_files_batch(
     - Réutilise les hashes BLAKE3 précalculés si disponibles (évite le double hachage disque)
     - 1 seule requête DB pour récupérer les embeddings existants
     - Calcul ONNX uniquement pour les nouveaux
-    - 1 seul insert pour tous les nouveaux
+    - Insertion des nouveaux par lots de INSERT_BATCH_SIZE
     """
     # 1. Récupère ou calcule le hash de tous les fichiers
     file_metas = {}
@@ -353,6 +362,7 @@ def process_files_batch(
     # 3. Sépare connus / inconnus
     results = {}  # {path: vector}
     to_insert = []
+    has_new = False
 
     for path, meta in file_metas.items():
         h = meta["hash"]
@@ -378,11 +388,17 @@ def process_files_batch(
                         "vector": vector,
                     }
                 )
+                has_new = True
 
-    # 4. Un seul insert pour tous les nouveaux
+                # 4. Écriture par lots
+                if len(to_insert) >= INSERT_BATCH_SIZE:
+                    table.add(to_insert)
+                    to_insert = []
+
     if to_insert:
         table.add(to_insert)
 
+    if has_new:
         if not has_vector_index(table) and len(table) >= 500:
             from lancedb.index import IvfPq
 
@@ -417,11 +433,10 @@ def audio_to_musicnn_batch(
     mel = librosa.feature.melspectrogram(y=audio, sr=sr, n_fft=n_fft, hop_length=hop_length, n_mels=n_mels, power=2.0)
 
     # LOG COMPRESSION
+    # Identique à l'entraînement de MusiCNN (jordipons/musicnn, extractor.py ;
+    # Essentia, TensorflowInputMusiCNN) : log10(10000 * mel + 1), sans écrêtage.
 
-    mel = librosa.power_to_db(mel, ref=1.0)
-
-    # Normalisation approximative entre 0 et 1
-    mel = np.clip((mel + 80.0) / 80.0, 0.0, 1.0)
+    mel = np.log10(10000.0 * mel + 1.0)
 
     # PATCH EXTRACTION
 
@@ -662,143 +677,12 @@ def recommend_playlist(
     return playlist_paths
 
 
-def _get_existing_tables(db) -> list[str]:
-    """Helper pour récupérer la liste des tables LanceDB sans déclencher de DeprecationWarning."""
-    import warnings
-
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore", DeprecationWarning)
-        if hasattr(db, "table_names"):
-            return list(db.table_names())
-    return []
-
-
-def _detect_schema_version(table) -> str:
-    """Détecte la version du schéma de la table LanceDB.
-
-    Returns:
-        'v1' : ancien schéma (title, artist, duration_seconds, pas de taggram)
-        'v2' : nouveau schéma (taggram[50], pas de title/artist/duration_seconds)
-        'unknown' : schéma non reconnu
-    """
-    col_names = {field.name for field in table.schema}
-    has_taggram = "taggram" in col_names
-    has_legacy = "title" in col_names or "artist" in col_names or "duration_seconds" in col_names
-
-    if has_taggram and not has_legacy:
-        return "v2"
-    if has_legacy and not has_taggram:
-        return "v1"
-    if has_taggram and has_legacy:
-        return "v1_mixed"  # Transition partielle
-    return "unknown"
-
-
-def _migrate_v1_to_v2(db, table) -> "lancedb.table.Table":
-    """Migre la table audio_embeddings du schéma v1 (legacy) vers le schéma v2 (actuel).
-
-    Stratégie :
-        1. Sauvegarde de l'ancienne table sous audio_embeddings_backup_v1
-        2. Récupération de toutes les lignes migrables (celles qui ont un vecteur valide)
-        3. Suppression de l'ancienne table
-        4. Recréation avec le nouveau schéma via TrackEmbeddingModel
-        5. Insertion des lignes récupérées avec un taggram vide (zeros)
-        6. En cas d'échec, la sauvegarde reste intacte pour rollback manuel
-
-    Returns:
-        La nouvelle table migrée.
-    """
-    import logging
-
-    log = logging.getLogger("aic.migration")
-
-    log.info("[MIGRATION] Schéma v1 détecté. Début de la migration vers v2...")
-
-    # 1. Sauvegarde : copie vers une table backup
-    backup_name = "audio_embeddings_backup_v1"
-    try:
-        existing_tables = _get_existing_tables(db)
-        if backup_name in existing_tables:
-            log.info(f"[MIGRATION] Backup '{backup_name}' déjà présent — sauvegarde ignorée.")
-        else:
-            old_rows = table.search().limit(100_000).to_list()
-            if old_rows:
-                db.create_table(backup_name, data=old_rows, exist_ok=True)
-                log.info(f"[MIGRATION] {len(old_rows)} lignes sauvegardées dans '{backup_name}'.")
-            else:
-                log.info("[MIGRATION] Table vide, pas de sauvegarde nécessaire.")
-    except Exception as backup_err:
-        log.warning(f"[MIGRATION] Sauvegarde échouée (non bloquant) : {backup_err}")
-
-    # 2. Récupération des lignes migrables
-    migrated_rows = []
-    try:
-        old_rows = table.search().limit(100_000).to_list()
-        for row in old_rows:
-            vec = row.get("vector")
-            if vec is None:
-                continue
-            vec_arr = np.array(vec, dtype=np.float32)
-            if vec_arr.shape != (200,):
-                continue
-            # Taggram vide (zeros) — sera recalculé lors de la prochaine recommandation
-            taggram = np.zeros(50, dtype=np.float32)
-            migrated_rows.append(
-                {
-                    "file_hash": row.get("file_hash", ""),
-                    "file_name": row.get("file_name", ""),
-                    "file_path": row.get("file_path", ""),
-                    "file_size_bytes": int(row.get("file_size_bytes", 0)),
-                    "taggram": taggram,
-                    "vector": vec_arr,
-                }
-            )
-        log.info(f"[MIGRATION] {len(migrated_rows)}/{len(old_rows)} lignes récupérées pour migration.")
-    except Exception as read_err:
-        log.error(f"[MIGRATION] Erreur lecture ancienne table : {read_err}")
-        migrated_rows = []
-
-    # 3. Suppression de l'ancienne table et recréation avec le nouveau schéma
-    try:
-        db.drop_table("audio_embeddings")
-    except Exception as drop_err:
-        log.error(f"[MIGRATION] Impossible de supprimer l'ancienne table : {drop_err}")
-        raise RuntimeError(f"Migration annulée : suppression échouée — {drop_err}")
-
-    from schema import TrackEmbeddingModel
-
-    new_table = db.create_table("audio_embeddings", schema=TrackEmbeddingModel, exist_ok=False)
-
-    # 4. Insertion des lignes migrées
-    if migrated_rows:
-        try:
-            new_table.add(migrated_rows)
-            log.info(f"[MIGRATION] {len(migrated_rows)} lignes insérées dans la nouvelle table v2.")
-            log.info(f"[MIGRATION] Migration terminée : {len(migrated_rows)} entrées conservées.")
-        except Exception as insert_err:
-            log.error(f"[MIGRATION] Insertion échouée : {insert_err}")
-            # La table est vide mais valide — pas de rollback automatique
-            log.warning(
-                f"[MIGRATION] AVERTISSEMENT : Insertion échouée ({insert_err}). La table est vide. Rollback : renommer {backup_name}."
-            )
-    else:
-        log.info("[MIGRATION] Aucune ligne à migrer. Nouvelle table vide créée.")
-
-    return new_table
-
-
 def initialize_database(db_path: str) -> lancedb.table.Table:
     """
     Initialise la connexion à LanceDB et retourne la table d'embeddings.
 
-    Gestion du cycle de vie complet :
-    - Si la table n'existe pas → création avec le schéma actuel (v2)
-    - Si la table existe avec le schéma v1 (legacy) → migration automatique vers v2
-    - Si la table existe avec le schéma v2 → ouverture directe (idempotent)
-
-    Migration v1→v2 :
-    - v1 : file_hash, file_name, file_path, file_size_bytes, vector[200], title, artist, duration_seconds
-    - v2 : file_hash, file_name, file_path, file_size_bytes, taggram[50], vector[200]
+    La table est créée si elle n'existe pas. Les tables d'anciens prétraitements sont laissées
+    intactes mais ignorées : leurs morceaux sont réanalysés à la prochaine recommandation.
     """
 
     import lancedb
@@ -811,18 +695,10 @@ def initialize_database(db_path: str) -> lancedb.table.Table:
     result = db.list_tables()
     existing_tables = result.tables if hasattr(result, "tables") else result
 
-    if "audio_embeddings" not in existing_tables:
-        # Première utilisation : création directe avec le schéma v2
-
-        table = db.create_table("audio_embeddings", schema=TrackEmbeddingModel, exist_ok=True)
+    if EMBEDDINGS_TABLE in existing_tables:
+        table = db.open_table(EMBEDDINGS_TABLE)
     else:
-        table = db.open_table("audio_embeddings")
-        version = _detect_schema_version(table)
-
-        if version in ("v1", "v1_mixed", "unknown"):
-            # Migration nécessaire
-            table = _migrate_v1_to_v2(db, table)
-        # version == "v2" → table déjà à jour, rien à faire
+        table = db.create_table(EMBEDDINGS_TABLE, schema=TrackEmbeddingModel, exist_ok=True)
 
     # Index scalaire sur file_hash (idempotent, <1ms si déjà indexé)
     # list_indices() renvoie des objets

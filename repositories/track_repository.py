@@ -11,7 +11,7 @@ if TYPE_CHECKING:
 class TrackRepository:
     """
     Repository d'accès aux données vectorielles LanceDB pour AIC.
-    Encapsule la table 'audio_embeddings' et les requêtes BLAKE3 hash.
+    Encapsule la table d'embeddings (extraction.EMBEDDINGS_TABLE) et les requêtes BLAKE3 hash.
     Utilise le répertoire de données utilisateur propre à l'OS (%APPDATA%/AIC/lancedb).
     """
 
