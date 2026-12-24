@@ -14,7 +14,8 @@ class ActionBar(ft.Container):
     to ObsidianColors.TEXT_SECONDARY in dark mode via ColorScheme.
     """
 
-    def __init__(self, on_start_recommendation=None, on_reset=None):
+    def __init__(self, on_start_recommendation=None, on_reset=None, on_cancel=None):
+        self.on_cancel = on_cancel
         self.on_start_recommendation = on_start_recommendation
         self.on_reset = on_reset
 
@@ -159,13 +160,26 @@ class ActionBar(ft.Container):
 
         self.start_button.disabled = not ready or processing
         self.lambda_slider.disabled = processing
-        self.reset_button.disabled = processing
+        # Pendant une analyse, ce bouton sert à l'arrêter.
+        cancellable = processing and app_state.is_cancellable
+        self.reset_button.content = "Arrêter l'analyse" if cancellable else "Réinitialiser"
+        self.reset_button.disabled = processing and not cancellable
 
         cursor = ft.MouseCursor.WAIT if processing else (ft.MouseCursor.CLICK if ready else ft.MouseCursor.FORBIDDEN)
         self.start_button.style.mouse_cursor = cursor
-        self.reset_button.style.mouse_cursor = ft.MouseCursor.WAIT if processing else ft.MouseCursor.CLICK
+        self.reset_button.style.mouse_cursor = (
+            ft.MouseCursor.WAIT if self.reset_button.disabled else ft.MouseCursor.CLICK
+        )
         try:
             self.update()
+        except RuntimeError:
+            pass
+
+    def update_progress(self) -> None:
+        """Rafraîchit seulement le texte d'état, sans reconstruire la liste des morceaux."""
+        self.status_text.value = app_state.processing_status_message
+        try:
+            self.status_text.update()
         except RuntimeError:
             pass
 
@@ -183,5 +197,12 @@ class ActionBar(ft.Container):
             self.on_start_recommendation()
 
     def _handle_reset(self, e):
+        if app_state.is_processing:
+            if app_state.is_cancellable and self.on_cancel:
+                self.on_cancel()
+                self.reset_button.disabled = True
+                self.reset_button.update()
+                self.update_progress()
+            return
         if self.on_reset:
             self.on_reset()

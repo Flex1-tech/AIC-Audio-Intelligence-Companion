@@ -32,7 +32,7 @@ from typing import Tuple, Optional
 from core.state import app_state
 from utils.audio_utils import find_vlc
 
-log = logging.getLogger("aic.playback")
+log = logging.getLogger("AIC.playback")
 
 
 class PlaybackService:

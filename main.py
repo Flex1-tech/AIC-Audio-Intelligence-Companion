@@ -149,6 +149,13 @@ def main(page: ft.Page) -> None:
             except Exception:
                 pass
 
+        def on_import_error(err: str) -> None:
+            async def _show_import_error() -> None:
+                layout.library_view.set_loading(False)
+                _show_toast(f"Échec de l'import : {err[:120]}", is_error=True, duration=6000)
+
+            page.run_task(_show_import_error)
+
         async def handle_pick_files() -> None:
             if app_state.is_processing:
                 _show_toast("Un traitement ou un import est déjà en cours. Veuillez patienter.", is_error=False)
@@ -181,7 +188,7 @@ def main(page: ft.Page) -> None:
 
                 page.run_task(_finish)
 
-            library_controller.import_files_async(file_paths, on_complete=on_complete_files)
+            library_controller.import_files_async(file_paths, on_complete=on_complete_files, on_error=on_import_error)
 
         async def handle_pick_folder() -> None:
             if app_state.is_processing:
@@ -209,7 +216,9 @@ def main(page: ft.Page) -> None:
 
                 page.run_task(_finish)
 
-            library_controller.import_folder_async(folder_path, on_complete=on_complete_folder)
+            library_controller.import_folder_async(
+                folder_path, on_complete=on_complete_folder, on_error=on_import_error
+            )
 
         def handle_like_track(file_path: str) -> None:
             if app_state.is_processing:
@@ -405,7 +414,7 @@ def main(page: ft.Page) -> None:
                 user_msg = err
                 if "no locator available" in err or "cannot cache function" in err:
                     user_msg = "Erreur de configuration du cache audio. Redémarrez l'application."
-                elif "FileNotFoundError" in err or "ffmpeg" in err.lower():
+                elif "FileNotFoundError" in err:
                     user_msg = "Fichier audio introuvable ou format non supporté."
                 elif "OutOfMemoryError" in err or "MemoryError" in err:
                     user_msg = "Mémoire insuffisante pour traiter les fichiers. Réduisez le nombre de morceaux."
@@ -418,7 +427,22 @@ def main(page: ft.Page) -> None:
 
                 page.run_task(_show_err)
 
-            rec_controller.run_recommendation_async(on_success=on_success, on_error=on_error)
+            def on_progress(_done: int, _total: int) -> None:
+                async def _show_progress() -> None:
+                    layout.action_bar.update_progress()
+
+                page.run_task(_show_progress)
+
+            def on_cancelled(analyzed: int) -> None:
+                async def _show_cancelled() -> None:
+                    kept = f" {analyzed} morceau(x) analysé(s) et conservé(s)." if analyzed else ""
+                    _show_toast(f"Analyse arrêtée.{kept}")
+
+                page.run_task(_show_cancelled)
+
+            rec_controller.run_recommendation_async(
+                on_success=on_success, on_error=on_error, on_progress=on_progress, on_cancelled=on_cancelled
+            )
 
         def _launch_vlc() -> None:
             if not app_state.session.last_generated_playlist_path:
@@ -455,6 +479,7 @@ def main(page: ft.Page) -> None:
             on_search=handle_search,
             on_start_recommendation=handle_start_recommendation,
             on_reset=handle_reset,
+            on_cancel=rec_controller.cancel_recommendation,
             on_theme_toggle=handle_theme_toggle,
             on_pick_export_folder=handle_pick_export_folder,
             on_play_track=handle_play_track,
@@ -469,7 +494,7 @@ def main(page: ft.Page) -> None:
                     layout.update_all()
                     page.update()
             except Exception:
-                pass
+                logger.exception("Échec de la mise à jour de l'interface")
 
         app_state.subscribe(on_state_change)
 

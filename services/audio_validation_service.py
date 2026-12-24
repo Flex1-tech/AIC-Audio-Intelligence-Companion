@@ -1,8 +1,11 @@
+import logging
 import os
 from typing import List, Tuple
 from utils.audio_utils import is_audio_file, is_valid_media
 from domain.track import Track
 from repositories.track_repository import TrackRepository
+
+logger = logging.getLogger("AIC.validation")
 
 
 class AudioValidationService:
@@ -54,7 +57,8 @@ class AudioValidationService:
                 h = get_file_hash(path)
                 st = os.stat(path)
                 file_stats[path] = {"hash": h, "stat": st}
-            except Exception:
+            except Exception as e:
+                logger.warning(f"Fichier ignoré, lecture impossible : {path} ({e})")
                 invalid_count += 1
 
         if not file_stats:
@@ -66,7 +70,8 @@ class AudioValidationService:
         if skip_ffprobe_for_known:
             try:
                 known_entries = self.repository.find_existing_hashes(all_hashes)
-            except Exception:
+            except Exception as e:
+                logger.warning(f"Base inaccessible, tous les fichiers seront revérifiés : {e}")
                 known_entries = {}  # Fallback sécurisé : tout repasse par ffprobe
 
         # ── Phase 3 : Validation conditionnelle ───────────────────────────────
@@ -105,8 +110,10 @@ class AudioValidationService:
                         )
                         valid_tracks.append(track)
                     else:
+                        logger.info(f"Fichier ignoré, aucune piste audio lisible : {path}")
                         invalid_count += 1
-            except Exception:
+            except Exception as e:
+                logger.warning(f"Fichier ignoré : {path} ({e})")
                 invalid_count += 1
 
         return valid_tracks, invalid_count
