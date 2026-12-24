@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Callable, Optional
 import numpy as np
 
 from utils.audio_utils import FFmpegMissingError, find_media_tool
+from utils.numba_cache import mark_analysis_started, mark_analysis_succeeded
 from utils.path_utils import get_asset_path
 from utils.process_utils import analysis_thread_count, background_priority
 
@@ -572,6 +573,7 @@ def compute_embedding(path: str, session: ort.InferenceSession) -> Optional[tupl
 
     # SEGMENTS REPRESENTATIFS
 
+    mark_analysis_started()
     segments = extract_representative_batch(audio, sr=16000, segment_duration=10)
 
     if segments is None:
@@ -594,6 +596,8 @@ def compute_embedding(path: str, session: ort.InferenceSession) -> Optional[tupl
         # Stockage pour batch ONNX global
         all_patches.append(patches)
         patch_counts.append(patches.shape[0])
+
+    mark_analysis_succeeded()
 
     # CONCATENATION GLOBALE (pour éviter les appels multiples à ONNX Runtime)
     all_patches = np.concatenate(all_patches, axis=0)
