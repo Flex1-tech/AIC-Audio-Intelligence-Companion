@@ -17,26 +17,14 @@ from ui.components.splash_screen import SplashScreen
 from ui.design_system import get_dark_theme, get_light_theme
 from ui.design_system.colors import ObsidianColors
 from ui.views.main_layout import MainLayout
+from utils.numba_cache import configure_numba_cache
 from utils.path_utils import setup_logging, get_asset_path, write_crash_log, open_folder
 
 # Initialisation du logger applicatif centralisé
 logger = setup_logging()
 
-# ── Configuration du cache Numba cross-plateforme (Windows, macOS, Linux) ──────
-if os.name == "nt":
-    _base_cache = pathlib.Path(os.environ.get("LOCALAPPDATA") or pathlib.Path.home() / "AppData" / "Local")
-elif sys.platform == "darwin":
-    _base_cache = pathlib.Path.home() / "Library" / "Caches"
-else:  # Linux / Unix
-    _xdg_cache = os.environ.get("XDG_CACHE_HOME")
-    _base_cache = pathlib.Path(_xdg_cache) if _xdg_cache else pathlib.Path.home() / ".cache"
-
-_aic_numba_cache = _base_cache / "AIC" / "numba_cache"
-try:
-    _aic_numba_cache.mkdir(parents=True, exist_ok=True)
-    os.environ.setdefault("NUMBA_CACHE_DIR", str(_aic_numba_cache))
-except Exception:
-    pass  # Fallback silencieux : Numba utilisera le répertoire par défaut
+# Avant tout import de Numba (chargé par librosa à la première analyse)
+configure_numba_cache()
 
 
 _session_repository = None
