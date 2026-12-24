@@ -26,8 +26,12 @@ class AppState:
         self.total_embeddings_in_db: int = 0
         self.last_inference_duration_ms: float = 0.0
         self.is_processing: bool = False
+        self.is_analysing: bool = False  # Création d'une playlist (sinon, un traitement est un import)
         self.is_cancellable: bool = False  # Le traitement en cours peut être arrêté
         self.processing_status_message: str = "Prêt"
+
+        # Chemin de VLC trouvé sur ce PC : None tant que la recherche n'est pas finie, "" si absent
+        self.detected_vlc_path: Optional[str] = None
 
         # Listeners (Callbacks pour mise à jour UI réactive)
         self._listeners: List[Callable[[], None]] = []

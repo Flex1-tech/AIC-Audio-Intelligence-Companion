@@ -1,155 +1,170 @@
+import math
+
 import flet as ft
+from core.state import app_state
 from ui.components.buttons import primary_button, secondary_button
 from ui.design_system.spacing import Spacing
-from core.state import app_state
+
+REQUIRED_LIKES = 3
+WAVE_BARS = 64
 
 
 class ActionBar(ft.Container):
     """
-    Barre de contrôle du bas (Sticky Bottom Bar) avec slider MMR et bouton de recommandation principal.
+    Barre du bas : morceaux aimés, style de la playlist et bouton de création.
 
-    Pendant une analyse, le bouton Réinitialiser sert à l'arrêter.
+    Pendant un traitement, elle montre à la place l'avancement et, si possible, un bouton pour arrêter.
     """
 
-    def __init__(self, on_start_recommendation=None, on_reset=None, on_cancel=None):
-        self.on_cancel = on_cancel
+    def __init__(self, on_start_recommendation=None, on_cancel=None):
         self.on_start_recommendation = on_start_recommendation
-        self.on_reset = on_reset
+        self.on_cancel = on_cancel
 
-        # Slider MMR Lambda (0.00 = Diversité, 1.00 = Pertinence)
+        self.title_text = ft.Text(size=14, weight=ft.FontWeight.W_600, max_lines=1, overflow=ft.TextOverflow.ELLIPSIS)
+        self.detail_text = ft.Text(size=12, color=ft.Colors.ON_SURFACE_VARIANT)
+
+        # 0 = varié, 1 = proche des morceaux aimés
         self.lambda_slider = ft.Slider(
             min=0.0,
             max=1.0,
             divisions=100,
             value=app_state.session.lambda_mmr,
-            label="{value}",
-            width=160,
+            height=24,
+            padding=0,
             on_change=self._handle_slider_change,
         )
-
-        self.lambda_text = ft.Text(
-            f"λ = {app_state.session.lambda_mmr:.2f}",
-            size=12,
-            weight=ft.FontWeight.W_600,
-            color=ft.Colors.PRIMARY,
+        self.style_panel = ft.Container(
+            content=ft.Column(
+                [
+                    self.lambda_slider,
+                    ft.Row(
+                        [
+                            ft.Text("Plus variée", size=12, color=ft.Colors.ON_SURFACE_VARIANT),
+                            ft.Text("Proche de mes goûts", size=12, color=ft.Colors.ON_SURFACE_VARIANT),
+                        ],
+                        alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+                    ),
+                ],
+                spacing=2,
+                alignment=ft.MainAxisAlignment.CENTER,
+                horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
+            ),
+            width=420,
         )
 
-        self.status_text = ft.Text(
-            "0 morceau(x) importé(s) | 0/3 Likés",
-            size=13,
-            color=ft.Colors.ON_SURFACE_VARIANT,
+        # Onde du logo, remplie en orange au fil de l'analyse
+        self._filled_bars = 0
+        self.wave = ft.Row(
+            [
+                ft.Container(
+                    width=5,
+                    height=5 + abs(math.sin(i * 1.7) * math.cos(i * 0.45)) * 36,
+                    border_radius=3,
+                    bgcolor=ft.Colors.OUTLINE,
+                )
+                for i in range(WAVE_BARS)
+            ],
+            spacing=0,
+            alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+            vertical_alignment=ft.CrossAxisAlignment.CENTER,
         )
+        self.import_progress = ft.ProgressBar(color=ft.Colors.SECONDARY, bgcolor=ft.Colors.OUTLINE, border_radius=3)
 
-        self.reset_button = secondary_button("Réinitialiser", on_click=self._handle_reset)
-        self.start_button = primary_button(
-            "Générer la Playlist IA (MMR)",
-            icon=ft.Icons.AUTO_AWESOME,
-            disabled=True,
-            on_click=self._handle_start,
-        )
+        self.start_button = primary_button("Créer ma playlist", on_click=self._handle_start)
+        self.stop_button = secondary_button("Arrêter", on_click=self._handle_stop)
 
         super().__init__(
             content=ft.Row(
                 [
-                    # Gauche : Stats & Slider MMR
-                    ft.Row(
-                        [
-                            self.status_text,
-                            ft.Container(
-                                width=1,
-                                height=20,
-                                bgcolor=ft.Colors.OUTLINE,
-                            ),
-                            ft.Row(
-                                [
-                                    ft.Text(
-                                        "Balance MMR :",
-                                        size=12,
-                                        color=ft.Colors.ON_SURFACE_VARIANT,
-                                    ),
-                                    self.lambda_slider,
-                                    self.lambda_text,
-                                ],
-                                spacing=6,
-                            ),
-                        ],
-                        spacing=16,
-                        vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                    ft.Column(
+                        [self.title_text, self.detail_text],
+                        spacing=2,
+                        width=250,
+                        alignment=ft.MainAxisAlignment.CENTER,
                     ),
-                    # Droite : Actions (Reset & Start)
-                    ft.Row(
-                        [
-                            self.reset_button,
-                            self.start_button,
-                        ],
-                        spacing=12,
+                    ft.Container(
+                        content=ft.Stack([self.style_panel, self.wave, self.import_progress]),
+                        expand=True,
+                        alignment=ft.Alignment.CENTER,
                     ),
+                    self.start_button,
+                    self.stop_button,
                 ],
-                alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+                spacing=28,
                 vertical_alignment=ft.CrossAxisAlignment.CENTER,
             ),
-            padding=ft.Padding.symmetric(horizontal=Spacing.LG, vertical=Spacing.MD),
+            height=76,
+            padding=ft.Padding.symmetric(horizontal=20, vertical=Spacing.SM),
             bgcolor=ft.Colors.SURFACE_CONTAINER,
             border=ft.Border.only(top=ft.BorderSide(1, ft.Colors.OUTLINE)),
         )
+        self.update_state()
 
     def update_state(self):
-        lib = app_state.library
-        liked_cnt = lib.liked_tracks_count
-        ready = lib.is_recommendation_ready
+        library = app_state.library
         processing = app_state.is_processing
+        analysing = processing and app_state.is_analysing
 
         if processing:
-            self.status_text.value = app_state.processing_status_message or "Génération des recommandations en cours…"
-            self.status_text.color = ft.Colors.SECONDARY
-            self.start_button.content = "Génération en cours…"
-            self.start_button.icon = ft.ProgressRing(width=16, height=16, stroke_width=2.5, color=ft.Colors.SECONDARY)
+            self.title_text.value = app_state.processing_status_message
+            self.detail_text.value = (
+                "Les morceaux déjà analysés sont conservés" if analysing else "Cela peut prendre un moment"
+            )
         else:
-            self.status_text.value = f"{lib.total_tracks_count} morceau(x) importé(s) | {liked_cnt}/3 Likés (Requis: 3)"
-            self.status_text.color = ft.Colors.ON_SURFACE if ready else ft.Colors.ON_SURFACE_VARIANT
-            self.start_button.content = "Générer la Playlist IA (MMR)"
-            self.start_button.icon = ft.Icons.AUTO_AWESOME
+            liked = library.liked_tracks_count
+            missing = REQUIRED_LIKES - liked
+            self.title_text.value = {0: "Aucun morceau aimé", 1: "1 morceau aimé"}.get(liked, f"{liked} morceaux aimés")
+            if missing <= 0:
+                self.detail_text.value = "Votre playlist partira de ces morceaux"
+            elif liked:
+                self.detail_text.value = f"Aimez-en encore {missing} pour créer une playlist"
+            else:
+                self.detail_text.value = f"Aimez-en {missing} pour créer une playlist"
+            self._fill_wave(0)
 
-        self.start_button.disabled = not ready or processing
-        self.lambda_slider.disabled = processing
-        # Pendant une analyse, ce bouton sert à l'arrêter.
-        cancellable = processing and app_state.is_cancellable
-        self.reset_button.content = "Arrêter l'analyse" if cancellable else "Réinitialiser"
-        self.reset_button.disabled = processing and not cancellable
+        self.title_text.color = ft.Colors.SECONDARY if processing else ft.Colors.ON_SURFACE
+        self.style_panel.visible = self.start_button.visible = not processing
+        self.start_button.disabled = not library.is_recommendation_ready
+        self.wave.visible = self.stop_button.visible = analysing
+        self.stop_button.disabled = not app_state.is_cancellable
+        self.import_progress.visible = processing and not analysing
+        # Rien à créer dans les réglages ou sans musique, mais un traitement reste toujours visible.
+        self.visible = processing or (app_state.session.active_nav_index == 0 and library.total_tracks_count > 0)
+        self._safe_update(self)
 
+    def update_progress(self, done: int = 0, total: int = 0) -> None:
+        """Rafraîchit seulement l'avancement, sans reconstruire la liste des morceaux."""
+        self.title_text.value = app_state.processing_status_message
+        self._safe_update(self.title_text)
+        if total and self._fill_wave(WAVE_BARS * done // total):
+            self._safe_update(self.wave)
+
+    def _fill_wave(self, count: int) -> bool:
+        """Colore les premières barres. Retourne False si rien ne change."""
+        if count == self._filled_bars:
+            return False
+        for index, bar in enumerate(self.wave.controls):
+            bar.bgcolor = ft.Colors.SECONDARY if index < count else ft.Colors.OUTLINE
+        self._filled_bars = count
+        return True
+
+    @staticmethod
+    def _safe_update(control: ft.Control) -> None:
         try:
-            self.update()
-        except RuntimeError:
-            pass
-
-    def update_progress(self) -> None:
-        """Rafraîchit seulement le texte d'état, sans reconstruire la liste des morceaux."""
-        self.status_text.value = app_state.processing_status_message
-        try:
-            self.status_text.update()
+            control.update()
         except RuntimeError:
             pass
 
     def _handle_slider_change(self, e):
-        val = round(float(e.control.value), 2)
-        app_state.session.lambda_mmr = val
-        self.lambda_text.value = f"λ = {val:.2f}"
-        try:
-            self.lambda_text.update()
-        except RuntimeError:
-            pass
+        app_state.session.lambda_mmr = round(float(e.control.value), 2)
 
     def _handle_start(self, e):
         if self.on_start_recommendation:
             self.on_start_recommendation()
 
-    def _handle_reset(self, e):
-        if app_state.is_processing:
-            if app_state.is_cancellable and self.on_cancel:
-                self.on_cancel()
-                self.reset_button.disabled = True
-                self.reset_button.update()
-                self.update_progress()
-            return
-        if self.on_reset:
-            self.on_reset()
+    def _handle_stop(self, e):
+        if app_state.is_cancellable and self.on_cancel:
+            self.on_cancel()
+            self.stop_button.disabled = True
+            self._safe_update(self.stop_button)
+            self.update_progress()

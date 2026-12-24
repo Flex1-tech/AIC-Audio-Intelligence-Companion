@@ -93,41 +93,27 @@ SCREEN_DEFINITIONS = {
     "dashboard": {
         "tab_index": 1,
         "nav_label": "Bibliothèque",
-        "tab_patterns": ["Tab 1 of 3", "1 of 3", "Biblioth"],
-        "expected_keywords": ["bibliothèque musicale", "parcourir fichiers", "scanner un dossier"],
+        "tab_patterns": ["Tab 1 of 2", "1 of 2", "Biblioth"],
+        "expected_keywords": ["ajoutez votre musique", "ajouter de la musique"],
         "description": "Tableau de bord principal / Bibliothèque musicale",
     },
     "library": {
         "tab_index": 1,
         "nav_label": "Bibliothèque",
-        "tab_patterns": ["Tab 1 of 3", "1 of 3", "Biblioth"],
-        "expected_keywords": ["bibliothèque musicale", "parcourir fichiers", "scanner un dossier"],
+        "tab_patterns": ["Tab 1 of 2", "1 of 2", "Biblioth"],
+        "expected_keywords": ["ajoutez votre musique", "ajouter de la musique"],
         "description": "Tableau de bord principal / Bibliothèque musicale",
     },
-    "telemetry": {
-        "tab_index": 2,
-        "nav_label": "Télémétrie IA",
-        "tab_patterns": ["Tab 2 of 3", "2 of 3", "lémétrie", "lemetrie"],
-        "expected_keywords": ["santé du moteur", "journal des événements", "modèle onnx"],
-        "description": "Vue télémétrie & métriques IA",
-    },
-    "metrics": {
-        "tab_index": 2,
-        "nav_label": "Télémétrie IA",
-        "tab_patterns": ["Tab 2 of 3", "2 of 3", "lémétrie", "lemetrie"],
-        "expected_keywords": ["santé du moteur", "journal des événements", "modèle onnx"],
-        "description": "Vue télémétrie & métriques IA",
-    },
     "settings": {
-        "tab_index": 3,
+        "tab_index": 2,
         "nav_label": "Réglages",
-        "tab_patterns": ["Tab 3 of 3", "3 of 3", "glages", "reglages"],
-        "expected_keywords": ["dossier d'exportation", "paramètres", "thème visuel"],
+        "tab_patterns": ["Tab 2 of 2", "2 of 2", "glages", "reglages"],
+        "expected_keywords": ["dossier des playlists", "vider la bibliothèque"],
         "description": "Vue des réglages applicatifs",
     },
 }
 
-ALL_STATIC_SCREENS = ["dashboard", "telemetry", "settings"]
+ALL_STATIC_SCREENS = ["dashboard", "settings"]
 
 
 class CaptureConfig(NamedTuple):
@@ -177,7 +163,6 @@ def build_output_filename(screen: str, width: int, height: int, scale: float, ex
 
     # Normalisation des alias
     screen_norm = "dashboard" if screen in ("dashboard", "library") else screen
-    screen_norm = "telemetry" if screen_norm in ("telemetry", "metrics") else screen_norm
 
     if target_w == 3840 and target_h == 2160:
         return f"aic-{screen_norm}-4k.{ext}"
@@ -409,12 +394,10 @@ def read_aic_state(page, state_file: pathlib.Path | None = None) -> tuple[str, i
             pass
 
     try:
-        result = page.evaluate(
-            """() => {
+        result = page.evaluate("""() => {
             if (!window.__AIC__) return {state: 'UNAVAILABLE', elapsed_ms: 0};
             return {state: window.__AIC__.state, elapsed_ms: window.__AIC__.elapsed_ms || 0};
-        }"""
-        )
+        }""")
         return result.get("state", "UNKNOWN"), result.get("elapsed_ms", 0)
     except Exception:
         return "UNKNOWN", 0
@@ -649,16 +632,14 @@ def flet_web_server(
 def enable_flutter_semantics(page) -> bool:
     """Active l'arbre sémantique accessible de Flutter Web."""
     try:
-        return page.evaluate(
-            """() => {
+        return page.evaluate("""() => {
             const el = document.querySelector('flt-semantics-placeholder');
             if (el) {
                 el.click();
                 return true;
             }
             return false;
-        }"""
-        )
+        }""")
     except Exception as e:
         logger.debug(f"Impossible d'activer la sémantique Flutter : {e}")
         return False
@@ -667,14 +648,12 @@ def enable_flutter_semantics(page) -> bool:
 def get_current_screen_text(page) -> str:
     """Récupère l'intégralité du texte sémantique actuellement visible dans le DOM."""
     try:
-        return page.evaluate(
-            """() => {
+        return page.evaluate("""() => {
             const nodes = Array.from(document.querySelectorAll('flt-semantics, [aria-label]'));
             const text1 = nodes.map(n => (n.innerText || '') + ' ' + (n.getAttribute('aria-label') || '')).join(' ');
             const text2 = document.body ? (document.body.innerText || '') : '';
             return (text1 + ' ' + text2).toLowerCase();
-        }"""
-        )
+        }""")
     except Exception:
         return ""
 
@@ -697,7 +676,7 @@ def navigate_to_screen(page, screen_name: str, config: CaptureConfig, timeout: f
     clicked = page.evaluate(
         """(idx) => {
         const buttons = Array.from(document.querySelectorAll('flt-semantics[role="button"], [role="button"]'));
-        const target = `Tab ${idx} of 3`;
+        const target = `Tab ${idx} of 2`;
         for (const b of buttons) {
             const text = ((b.innerText || '') + ' ' + (b.getAttribute('aria-label') || ''));
             if (text.includes(target)) {
@@ -711,7 +690,7 @@ def navigate_to_screen(page, screen_name: str, config: CaptureConfig, timeout: f
     )
 
     if not clicked:
-        raise RuntimeError(f"Bouton de navigation introuvable pour '{target_label}' (Tab {tab_idx} of 3) !")
+        raise RuntimeError(f"Bouton de navigation introuvable pour '{target_label}' (Tab {tab_idx} of 2) !")
 
     # ── Phase 1 : Confirmation sémantique ──────────────────────────────────────
     start_t = time.time()
@@ -1087,14 +1066,14 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--screen",
         type=str,
-        choices=["dashboard", "library", "telemetry", "metrics", "settings"],
+        choices=["dashboard", "library", "settings"],
         default="dashboard",
         help="Écran individuel à capturer (screenshots)",
     )
     parser.add_argument(
         "--all",
         action="store_true",
-        help="Capturer l'ensemble des écrans applicatifs statiques (dashboard, telemetry, settings)",
+        help="Capturer l'ensemble des écrans applicatifs statiques (dashboard, settings)",
     )
     parser.add_argument(
         "--output-dir",

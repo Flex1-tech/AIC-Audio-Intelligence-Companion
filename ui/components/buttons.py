@@ -75,3 +75,30 @@ def link_button(text: str, icon=None, on_click=None, **kwargs) -> ft.TextButton:
     """Action discrète, sans cadre."""
     style = _style(10, color=ft.Colors.PRIMARY, icon_color=ft.Colors.PRIMARY)
     return ft.TextButton(content=text, icon=icon, style=style, height=SECONDARY_HEIGHT, on_click=on_click, **kwargs)
+
+
+def menu_button(text: str, icon, choices, **kwargs) -> ft.PopupMenuButton:
+    """Bouton secondaire qui ouvre un menu. choices : liste de (texte, icône, action)."""
+    return ft.PopupMenuButton(
+        content=ft.Container(
+            content=ft.Row(
+                [
+                    ft.Icon(icon, size=18, color=ft.Colors.ON_SURFACE),
+                    ft.Text(text, size=13, weight=ft.FontWeight.W_600, color=ft.Colors.ON_SURFACE),
+                ],
+                spacing=8,
+                tight=True,
+            ),
+            height=SECONDARY_HEIGHT,
+            padding=ft.Padding.symmetric(horizontal=16),
+            border=ft.Border.all(1, ft.Colors.OUTLINE),
+            border_radius=Radii.BUTTON,
+        ),
+        items=menu_items(choices),
+        menu_position=ft.PopupMenuPosition.UNDER,
+        **kwargs,
+    )
+
+
+def menu_items(choices) -> list:
+    return [ft.PopupMenuItem(content=text, icon=icon, on_click=action) for text, icon, action in choices]

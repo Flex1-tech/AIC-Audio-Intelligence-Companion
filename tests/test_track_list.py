@@ -38,7 +38,7 @@ def assert_screen_is_right(track_list):
     last = min(len(tracks) - 1, int((offset + track_list._viewport) // PITCH))
     for index in range(int(offset // PITCH), last + 1):
         assert rows[index].track is tracks[index], f"ligne {index}, position {offset}"
-        assert rows[index]._name_text.value == tracks[index].file_name
+        assert rows[index]._name_text.value == tracks[index].title
 
 
 @pytest.mark.parametrize("count", [0, 1, 5, 24, 25, 26, 27, 30, 1685])
@@ -124,7 +124,23 @@ def test_search_and_filter_restart_from_the_top(view):
     assert [t.is_liked for t in view.track_list._tracks] == [True] * 43
 
 
-def test_empty_library_shows_the_empty_state(view):
+def test_empty_library_shows_the_welcome_screen(view):
+    assert view.library.visible and not view.welcome.visible
     app_state.library.tracks.clear()
     view.refresh_tracks()
-    assert view.track_list.controls == [view.empty_state]
+    assert view.welcome.visible and not view.library.visible
+
+
+def test_a_search_without_result_says_so(view):
+    app_state.session.search_query = "introuvable"
+    view.refresh_tracks()
+    assert view.library.visible
+    assert view.track_list.controls == [view.no_match]
+
+
+def test_filters_show_counts_and_the_active_one(view):
+    assert (view.all_chip.label.value, view.liked_chip.label.value) == ("Tous · 300", "Aimés · 43")
+    view.liked_chip.on_select(None)
+    assert (view.all_chip.selected, view.liked_chip.selected) == (False, True)
+    view.liked_chip.on_select(None)  # Un second clic ne retire pas le filtre
+    assert (view.all_chip.selected, view.liked_chip.selected) == (False, True)

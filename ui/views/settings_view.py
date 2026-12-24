@@ -1,172 +1,130 @@
 import flet as ft
-from ui.components.buttons import secondary_button
-from ui.design_system.spacing import Radii, Spacing
 from core.state import app_state
 from core.version import COPYRIGHT, LICENSE_NAME, __version__
+from ui.components.buttons import link_button, menu_button, secondary_button
+from ui.design_system.spacing import Spacing
+
+THEMES = {
+    "system": ("Suivre le système", ft.Icons.BRIGHTNESS_AUTO_OUTLINED),
+    "light": ("Clair", ft.Icons.LIGHT_MODE_OUTLINED),
+    "dark": ("Sombre", ft.Icons.DARK_MODE_OUTLINED),
+}
 
 
 class SettingsView(ft.Container):
-    """
-    Vue des Paramètres d'AIC (VLC, Dossier d'exportation des playlists, À propos).
-    """
+    """Réglages : un par ligne, avec sa valeur actuelle et l'action pour le changer."""
 
-    def __init__(self, on_pick_export_folder=None):
-        self.on_pick_export_folder = on_pick_export_folder
+    def __init__(
+        self, on_pick_export_folder=None, on_pick_vlc=None, on_theme_change=None, on_reset=None, on_copy_log=None
+    ):
+        self._on_theme_change = on_theme_change
 
-        self.vlc_path_input = ft.TextField(
-            value=app_state.session.vlc_custom_path,
-            hint_text="Chemin d'accès vers vlc.exe (détection automatique par défaut)",
-            text_size=13,
-            expand=True,
-            border_color=ft.Colors.OUTLINE,
-            focused_border_color=ft.Colors.PRIMARY,
-            on_change=self._handle_vlc_path_change,
-        )
-
-        self.export_folder_input = ft.TextField(
-            value=app_state.session.get_effective_export_folder(),
-            hint_text="Dossier d'exportation des playlists .m3u8",
-            text_size=13,
-            expand=True,
-            border_color=ft.Colors.OUTLINE,
-            focused_border_color=ft.Colors.PRIMARY,
-            on_change=self._handle_export_folder_change,
-        )
-
-        self.browse_export_btn = secondary_button(
-            "Parcourir...", icon=ft.Icons.FOLDER_OPEN, on_click=self._handle_browse_export
-        )
+        self.export_text = self._detail()
+        self.vlc_text = self._detail()
+        self.vlc_auto_button = link_button("Automatique", on_click=self._handle_vlc_auto)
+        self.theme_text = self._detail()
+        self.log_text = self._detail()
 
         super().__init__(
             content=ft.Column(
                 [
-                    ft.Text(
-                        "Réglages & Préférences",
-                        size=18,
-                        weight=ft.FontWeight.BOLD,
+                    ft.Text("Réglages", size=18, weight=ft.FontWeight.BOLD),
+                    self._row(
+                        "Dossier des playlists",
+                        self.export_text,
+                        secondary_button("Changer", on_click=on_pick_export_folder),
                     ),
-                    ft.Text(
-                        "Configurez les dossiers de sortie, les intégrations externes et les paramètres applicatifs.",
-                        size=13,
-                        color=ft.Colors.ON_SURFACE_VARIANT,
+                    self._row(
+                        "Lecteur VLC",
+                        self.vlc_text,
+                        self.vlc_auto_button,
+                        secondary_button("Changer", on_click=on_pick_vlc),
                     ),
-                    ft.Container(height=15),
-                    # Export Folder Setting Card
-                    ft.Container(
-                        content=ft.Column(
-                            [
-                                ft.Text(
-                                    "Dossier d'exportation des playlists",
-                                    size=14,
-                                    weight=ft.FontWeight.W_600,
-                                ),
-                                ft.Text(
-                                    "Emplacement où seront enregistrées vos playlists .m3u8 générées par l'IA.",
-                                    size=12,
-                                    color=ft.Colors.ON_SURFACE_VARIANT,
-                                ),
-                                ft.Container(height=6),
-                                ft.Row(
-                                    [
-                                        self.export_folder_input,
-                                        self.browse_export_btn,
-                                    ],
-                                    spacing=10,
-                                ),
-                            ],
-                            spacing=6,
+                    self._row(
+                        "Apparence",
+                        self.theme_text,
+                        menu_button(
+                            "Changer",
+                            ft.Icons.EXPAND_MORE,
+                            [(text, icon, self._theme_handler(mode)) for mode, (text, icon) in THEMES.items()],
+                            tooltip="Choisir le thème",
                         ),
-                        padding=Spacing.LG,
-                        border_radius=Radii.MD,
-                        bgcolor=ft.Colors.SURFACE_CONTAINER,
-                        border=ft.Border.all(1, ft.Colors.OUTLINE),
                     ),
-                    ft.Container(height=15),
-                    # VLC Path Setting Card
-                    ft.Container(
-                        content=ft.Column(
-                            [
-                                ft.Text(
-                                    "Lecteur Média VLC",
-                                    size=14,
-                                    weight=ft.FontWeight.W_600,
-                                ),
-                                ft.Text(
-                                    "Chemin d'accès personnalisé vers l'exécutable VLC sur votre ordinateur.",
-                                    size=12,
-                                    color=ft.Colors.ON_SURFACE_VARIANT,
-                                ),
-                                ft.Container(height=6),
-                                ft.Row(
-                                    [
-                                        self.vlc_path_input,
-                                    ]
-                                ),
-                            ],
-                            spacing=6,
-                        ),
-                        padding=Spacing.LG,
-                        border_radius=Radii.MD,
-                        bgcolor=ft.Colors.SURFACE_CONTAINER,
-                        border=ft.Border.all(1, ft.Colors.OUTLINE),
+                    self._row(
+                        "Vider la bibliothèque",
+                        self._detail("Retire les morceaux et les j'aime d'AIC. Vos fichiers ne sont pas supprimés."),
+                        secondary_button("Vider…", on_click=lambda _e: on_reset() if on_reset else None),
                     ),
-                    ft.Container(height=15),
-                    # About Card
-                    ft.Container(
-                        content=ft.Column(
-                            [
-                                ft.Text(
-                                    "À propos d'AIC (Audio Intelligence Companion)",
-                                    size=14,
-                                    weight=ft.FontWeight.W_600,
-                                ),
-                                ft.Text(
-                                    f"Version {__version__} • Propulsé par Flet, ONNX Runtime, LanceDB et BLAKE3.",
-                                    size=12,
-                                    color=ft.Colors.ON_SURFACE_VARIANT,
-                                ),
-                                ft.Text(
-                                    f"{COPYRIGHT} • Licence {LICENSE_NAME} : usage non commercial uniquement. "
-                                    "Modèle MusiCNN © Universitat Pompeu Fabra. "
-                                    "Détails dans LICENSE et THIRD_PARTY_NOTICES.md.",
-                                    size=12,
-                                    color=ft.Colors.ON_SURFACE_VARIANT,
-                                ),
-                                ft.Text(
-                                    "Mode de fonctionnement : 100% Local & Souverain.",
-                                    size=12,
-                                    color=ft.Colors.TERTIARY,
-                                ),
-                            ],
-                            spacing=6,
+                    self._row("Journal", self.log_text, secondary_button("Copier", on_click=on_copy_log)),
+                    self._row(
+                        "À propos",
+                        self._detail(
+                            f"AIC {__version__} · Tout reste sur votre ordinateur\n"
+                            f"{COPYRIGHT} · Licence {LICENSE_NAME}, usage non commercial uniquement\n"
+                            "Modèle MusiCNN © Universitat Pompeu Fabra · Détails dans LICENSE et THIRD_PARTY_NOTICES.md"
                         ),
-                        padding=Spacing.LG,
-                        border_radius=Radii.MD,
-                        bgcolor=ft.Colors.SURFACE_CONTAINER,
-                        border=ft.Border.all(1, ft.Colors.OUTLINE),
                     ),
                 ],
-                spacing=Spacing.MD,
-                expand=True,
+                width=820,
+                spacing=0,
+                scroll=ft.ScrollMode.AUTO,
             ),
-            padding=Spacing.LG,
+            padding=ft.Padding.only(left=24, top=18, right=24),
+            alignment=ft.Alignment.TOP_LEFT,
             expand=True,
         )
+        self.refresh()
 
-    def update_export_folder(self, path: str):
-        app_state.session.export_folder_path = path
-        self.export_folder_input.value = path
+    @staticmethod
+    def _detail(text: str = "") -> ft.Text:
+        return ft.Text(text, size=12, color=ft.Colors.ON_SURFACE_VARIANT)
+
+    @staticmethod
+    def _row(title: str, detail: ft.Text, *actions: ft.Control) -> ft.Container:
+        return ft.Container(
+            content=ft.Row(
+                [
+                    ft.Column([ft.Text(title, size=14, weight=ft.FontWeight.W_600), detail], spacing=2, expand=True),
+                    *actions,
+                ],
+                spacing=Spacing.SM,
+                vertical_alignment=ft.CrossAxisAlignment.CENTER,
+            ),
+            padding=ft.Padding.symmetric(vertical=Spacing.LG),
+            border=ft.Border.only(bottom=ft.BorderSide(1, ft.Colors.OUTLINE)),
+        )
+
+    def refresh(self) -> None:
+        """Affiche les valeurs actuelles des réglages."""
+        session = app_state.session
+        self.export_text.value = session.get_effective_export_folder()
+        if session.vlc_custom_path:
+            self.vlc_text.value = session.vlc_custom_path
+        elif app_state.detected_vlc_path is None:
+            self.vlc_text.value = "Recherche en cours…"
+        elif app_state.detected_vlc_path:
+            self.vlc_text.value = "Trouvé automatiquement"
+        else:
+            self.vlc_text.value = "Introuvable. Les playlists s'ouvrent avec votre lecteur habituel."
+        self.vlc_auto_button.visible = bool(session.vlc_custom_path)
+        self.theme_text.value = {"system": "Suit le thème du système"}.get(
+            session.theme_mode, f"Thème {THEMES[session.theme_mode][0].lower()}"
+        )
+        analysed = app_state.total_embeddings_in_db
+        self.log_text.value = f"Utile pour signaler un problème. Morceaux déjà analysés : {analysed}."
         try:
-            self.export_folder_input.update()
-        except Exception:
+            self.update()
+        except RuntimeError:
             pass
 
-    def _handle_vlc_path_change(self, e):
-        app_state.session.vlc_custom_path = e.control.value.strip()
+    def _theme_handler(self, mode: str):
+        def choose(_e) -> None:
+            if self._on_theme_change:
+                self._on_theme_change(mode)
+            self.refresh()
 
-    def _handle_export_folder_change(self, e):
-        app_state.session.export_folder_path = e.control.value.strip()
+        return choose
 
-    def _handle_browse_export(self, _e):
-        if self.on_pick_export_folder:
-            self.on_pick_export_folder()
+    def _handle_vlc_auto(self, _e) -> None:
+        app_state.session.vlc_custom_path = ""
+        self.refresh()
