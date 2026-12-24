@@ -35,3 +35,7 @@ class MusicnnProvider:
 
         session = self.get_session()
         return compute_embedding(file_path, session)
+
+
+# Instance partagée par tous les services : le modèle n'est chargé qu'une fois.
+musicnn_provider = MusicnnProvider()

@@ -1,5 +1,5 @@
 from typing import Optional
-from providers.musicnn_provider import MusicnnProvider
+from providers.musicnn_provider import MusicnnProvider, musicnn_provider
 from core.state import app_state
 
 
@@ -9,7 +9,7 @@ class AIEngineService:
     """
 
     def __init__(self, provider: Optional[MusicnnProvider] = None):
-        self.provider = provider or MusicnnProvider()
+        self.provider = provider or musicnn_provider
 
     def initialize_engine() -> bool:
         pass

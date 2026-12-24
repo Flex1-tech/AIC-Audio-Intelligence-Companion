@@ -6,7 +6,7 @@ from domain.history import ActionLog
 from domain.library import MusicLibrary
 from domain.session import SessionState
 
-logger = logging.getLogger("aic.state")
+logger = logging.getLogger("AIC.state")
 
 
 class AppState:
@@ -26,6 +26,7 @@ class AppState:
         self.total_embeddings_in_db: int = 0
         self.last_inference_duration_ms: float = 0.0
         self.is_processing: bool = False
+        self.is_cancellable: bool = False  # Le traitement en cours peut être arrêté
         self.processing_status_message: str = "Prêt"
 
         # Listeners (Callbacks pour mise à jour UI réactive)
@@ -59,6 +60,8 @@ class AppState:
             metadata=metadata or {},
         )
         self.action_history.append(log)
+        level = logging.ERROR if action_type.endswith("_ERROR") else logging.INFO
+        logger.log(level, f"{action_type}: {description}")
         self.notify()
 
 
