@@ -5,7 +5,7 @@ from typing import Any, Callable, List, Optional
 
 import flet as ft
 from core.state import app_state
-from ui.design_system.colors import ObsidianColors
+from ui.components.buttons import link_button, primary_button, secondary_button
 from ui.design_system.spacing import Radii, Spacing
 
 logger = logging.getLogger("AIC.ui.result_dialog")
@@ -92,7 +92,7 @@ class ResultDialog(ft.AlertDialog):
         self._export_status_text = ft.Text(
             "Exportée automatiquement dans :" if self._is_current_default else "Exportée dans :",
             size=12,
-            color=ObsidianColors.TEXT_MUTED,
+            color=ft.Colors.ON_SURFACE_VARIANT,
         )
 
         self._export_path_text = ft.Text(
@@ -100,28 +100,14 @@ class ResultDialog(ft.AlertDialog):
             size=12,
             weight=ft.FontWeight.W_500,
             font_family="monospace",
-            color=ObsidianColors.TEXT_PRIMARY,
+            color=ft.Colors.ON_SURFACE,
             overflow=ft.TextOverflow.ELLIPSIS,
             tooltip=self.file_path or self.folder_path,
         )
 
-        self._set_default_btn = ft.TextButton(
-            content=ft.Row(
-                [
-                    ft.Icon(ft.Icons.BOOKMARK_BORDER_ROUNDED, size=14, color=ObsidianColors.PRIMARY),
-                    ft.Text(
-                        "Définir comme dossier par défaut",
-                        size=11,
-                        color=ObsidianColors.PRIMARY,
-                    ),
-                ],
-                spacing=4,
-                tight=True,
-            ),
-            style=ft.ButtonStyle(
-                padding=ft.Padding(4, 2, 4, 2),
-                mouse_cursor=ft.MouseCursor.CLICK,
-            ),
+        self._set_default_btn = link_button(
+            "Définir comme dossier par défaut",
+            icon=ft.Icons.BOOKMARK_BORDER_ROUNDED,
             visible=not self._is_current_default,
             on_click=self._handle_set_default,
         )
@@ -132,16 +118,16 @@ class ResultDialog(ft.AlertDialog):
             content=self._tracks_list_view,
             visible=False,
             height=160,
-            bgcolor=ObsidianColors.SURFACE_DARK,
+            bgcolor=ft.Colors.SURFACE_CONTAINER,
             border_radius=Radii.SM,
             padding=Spacing.SM,
-            border=ft.Border.all(1, ObsidianColors.BORDER_DARK),
+            border=ft.Border.all(1, ft.Colors.OUTLINE),
         )
 
         self._toggle_tracks_icon = ft.Icon(
             ft.Icons.KEYBOARD_ARROW_DOWN_ROUNDED,
             size=18,
-            color=ObsidianColors.TEXT_SECONDARY,
+            color=ft.Colors.ON_SURFACE_VARIANT,
         )
 
         # ── Construction de la modale ─────────────────────────────────────────
@@ -157,10 +143,10 @@ class ResultDialog(ft.AlertDialog):
                                 ft.Container(
                                     content=ft.Icon(
                                         ft.Icons.CHECK_CIRCLE_ROUNDED,
-                                        color=ObsidianColors.SUCCESS,
+                                        color=ft.Colors.TERTIARY,
                                         size=22,
                                     ),
-                                    bgcolor=ObsidianColors.SUCCESS_BG,
+                                    bgcolor=ft.Colors.TERTIARY_CONTAINER,
                                     padding=6,
                                     border_radius=Radii.FULL,
                                 ),
@@ -170,12 +156,12 @@ class ResultDialog(ft.AlertDialog):
                                             "Votre playlist est prête",
                                             size=17,
                                             weight=ft.FontWeight.BOLD,
-                                            color=ObsidianColors.TEXT_PRIMARY,
+                                            color=ft.Colors.ON_SURFACE,
                                         ),
                                         ft.Text(
                                             f"{self.count} morceaux recommandés  •  ~{estimated_minutes} min",
                                             size=12,
-                                            color=ObsidianColors.TEXT_SECONDARY,
+                                            color=ft.Colors.ON_SURFACE_VARIANT,
                                         ),
                                     ],
                                     spacing=2,
@@ -186,12 +172,12 @@ class ResultDialog(ft.AlertDialog):
                                         f"MMR λ={self.lambda_mmr:.1f}",
                                         size=11,
                                         weight=ft.FontWeight.BOLD,
-                                        color=ObsidianColors.ACCENT_CYAN,
+                                        color=ft.Colors.PRIMARY,
                                     ),
-                                    bgcolor=ObsidianColors.ACCENT_CYAN_GLOW,
+                                    bgcolor=ft.Colors.PRIMARY_CONTAINER,
                                     padding=ft.Padding(8, 4, 8, 4),
                                     border_radius=Radii.SM,
-                                    border=ft.Border.all(1, ObsidianColors.ACCENT_CYAN),
+                                    border=ft.Border.all(1, ft.Colors.PRIMARY),
                                 ),
                             ],
                             alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
@@ -200,33 +186,9 @@ class ResultDialog(ft.AlertDialog):
                         ft.Container(height=4),
                         # 2. Hero Action : Écouter la playlist (Action Principale #1)
                         ft.Container(
-                            content=ft.FilledButton(
-                                content=ft.Row(
-                                    [
-                                        ft.Icon(
-                                            ft.Icons.PLAY_ARROW_ROUNDED,
-                                            size=22,
-                                            color=ObsidianColors.TEXT_ON_PRIMARY,
-                                        ),
-                                        ft.Text(
-                                            "Écouter la playlist",
-                                            size=15,
-                                            weight=ft.FontWeight.BOLD,
-                                            color=ObsidianColors.TEXT_ON_PRIMARY,
-                                        ),
-                                    ],
-                                    alignment=ft.MainAxisAlignment.CENTER,
-                                    spacing=8,
-                                ),
-                                style=ft.ButtonStyle(
-                                    bgcolor={
-                                        ft.ControlState.DEFAULT: ObsidianColors.PRIMARY,
-                                        ft.ControlState.HOVERED: ObsidianColors.PRIMARY_HOVER,
-                                    },
-                                    shape=ft.RoundedRectangleBorder(radius=Radii.MD),
-                                    padding=ft.Padding(16, 12, 16, 12),
-                                    mouse_cursor=ft.MouseCursor.CLICK,
-                                ),
+                            content=primary_button(
+                                "Écouter la playlist",
+                                icon=ft.Icons.PLAY_ARROW_ROUNDED,
                                 tooltip="Lire la playlist (VLC ou lecteur par défaut)",
                                 on_click=self._handle_vlc,
                             ),
@@ -243,7 +205,7 @@ class ResultDialog(ft.AlertDialog):
                                             ft.Icon(
                                                 ft.Icons.FOLDER_OUTLINED,
                                                 size=16,
-                                                color=ObsidianColors.PRIMARY,
+                                                color=ft.Colors.ON_SURFACE_VARIANT,
                                             ),
                                             self._export_status_text,
                                         ],
@@ -253,119 +215,41 @@ class ResultDialog(ft.AlertDialog):
                                     ft.Container(
                                         content=self._export_path_text,
                                         padding=ft.Padding(6, 4, 6, 4),
-                                        bgcolor=ObsidianColors.BG_DARK,
+                                        bgcolor=ft.Colors.SURFACE,
                                         border_radius=Radii.SM,
-                                        border=ft.Border.all(1, ObsidianColors.BORDER_DARK),
+                                        border=ft.Border.all(1, ft.Colors.OUTLINE),
                                     ),
                                     # Rangée d'actions sur l'export
                                     ft.Row(
                                         [
-                                            ft.OutlinedButton(
-                                                content=ft.Row(
-                                                    [
-                                                        ft.Icon(
-                                                            ft.Icons.FOLDER_OPEN_ROUNDED,
-                                                            size=15,
-                                                            color=ObsidianColors.TEXT_PRIMARY,
-                                                        ),
-                                                        ft.Text(
-                                                            "Ouvrir le dossier",
-                                                            size=12,
-                                                            color=ObsidianColors.TEXT_PRIMARY,
-                                                        ),
-                                                    ],
-                                                    spacing=6,
-                                                    tight=True,
-                                                ),
-                                                style=ft.ButtonStyle(
-                                                    shape=ft.RoundedRectangleBorder(radius=Radii.SM),
-                                                    side={
-                                                        ft.ControlState.DEFAULT: ft.BorderSide(
-                                                            1, ObsidianColors.BORDER_DARK
-                                                        ),
-                                                        ft.ControlState.HOVERED: ft.BorderSide(
-                                                            1, ObsidianColors.TEXT_SECONDARY
-                                                        ),
-                                                    },
-                                                    mouse_cursor=ft.MouseCursor.CLICK,
-                                                ),
+                                            secondary_button(
+                                                "Ouvrir le dossier",
+                                                icon=ft.Icons.FOLDER_OPEN_ROUNDED,
                                                 on_click=self._handle_open_folder,
                                             ),
-                                            ft.OutlinedButton(
-                                                content=ft.Row(
-                                                    [
-                                                        ft.Icon(
-                                                            ft.Icons.OPEN_IN_NEW_ROUNDED,
-                                                            size=15,
-                                                            color=ObsidianColors.TEXT_PRIMARY,
-                                                        ),
-                                                        ft.Text(
-                                                            "Ouvrir avec…",
-                                                            size=12,
-                                                            color=ObsidianColors.TEXT_PRIMARY,
-                                                        ),
-                                                    ],
-                                                    spacing=6,
-                                                    tight=True,
-                                                ),
-                                                style=ft.ButtonStyle(
-                                                    shape=ft.RoundedRectangleBorder(radius=Radii.SM),
-                                                    side={
-                                                        ft.ControlState.DEFAULT: ft.BorderSide(
-                                                            1, ObsidianColors.BORDER_DARK
-                                                        ),
-                                                        ft.ControlState.HOVERED: ft.BorderSide(
-                                                            1, ObsidianColors.TEXT_SECONDARY
-                                                        ),
-                                                    },
-                                                    mouse_cursor=ft.MouseCursor.CLICK,
-                                                ),
+                                            secondary_button(
+                                                "Ouvrir avec…",
+                                                icon=ft.Icons.OPEN_IN_NEW_ROUNDED,
                                                 tooltip="Choisir une application pour lire la playlist",
                                                 on_click=self._handle_open_with,
                                             ),
-                                            ft.OutlinedButton(
-                                                content=ft.Row(
-                                                    [
-                                                        ft.Icon(
-                                                            ft.Icons.DRIVE_FILE_MOVE_OUTLINED,
-                                                            size=15,
-                                                            color=ObsidianColors.ACCENT_CYAN,
-                                                        ),
-                                                        ft.Text(
-                                                            "Exporter vers…",
-                                                            size=12,
-                                                            color=ObsidianColors.ACCENT_CYAN,
-                                                        ),
-                                                    ],
-                                                    spacing=6,
-                                                    tight=True,
-                                                ),
-                                                style=ft.ButtonStyle(
-                                                    shape=ft.RoundedRectangleBorder(radius=Radii.SM),
-                                                    side={
-                                                        ft.ControlState.DEFAULT: ft.BorderSide(
-                                                            1, ObsidianColors.BORDER_DARK
-                                                        ),
-                                                        ft.ControlState.HOVERED: ft.BorderSide(
-                                                            1, ObsidianColors.ACCENT_CYAN
-                                                        ),
-                                                    },
-                                                    mouse_cursor=ft.MouseCursor.CLICK,
-                                                ),
+                                            secondary_button(
+                                                "Exporter vers…",
+                                                icon=ft.Icons.DRIVE_FILE_MOVE_OUTLINED,
                                                 on_click=self._handle_export_to,
                                             ),
-                                            self._set_default_btn,
                                         ],
                                         spacing=8,
                                         vertical_alignment=ft.CrossAxisAlignment.CENTER,
                                     ),
+                                    self._set_default_btn,
                                 ],
                                 spacing=8,
                             ),
                             padding=Spacing.MD,
                             border_radius=Radii.MD,
-                            bgcolor=ObsidianColors.SURFACE_ELEVATED,
-                            border=ft.Border.all(1, ObsidianColors.BORDER_DARK),
+                            bgcolor=ft.Colors.SURFACE_CONTAINER_HIGH,
+                            border=ft.Border.all(1, ft.Colors.OUTLINE),
                         ),
                         # 4. Progressive Disclosure : Liste des morceaux
                         ft.Container(
@@ -378,7 +262,7 @@ class ResultDialog(ft.AlertDialog):
                                                 ft.Text(
                                                     f"Voir les {self.count} morceaux recommandés",
                                                     size=12,
-                                                    color=ObsidianColors.TEXT_SECONDARY,
+                                                    color=ft.Colors.ON_SURFACE_VARIANT,
                                                 ),
                                             ],
                                             spacing=6,
@@ -404,66 +288,26 @@ class ResultDialog(ft.AlertDialog):
                     [
                         ft.Row(
                             [
-                                ft.TextButton(
-                                    content=ft.Row(
-                                        [
-                                            ft.Icon(
-                                                ft.Icons.REFRESH_ROUNDED,
-                                                size=15,
-                                                color=ObsidianColors.TEXT_SECONDARY,
-                                            ),
-                                            ft.Text(
-                                                "Générer une autre playlist",
-                                                size=12,
-                                                color=ObsidianColors.TEXT_SECONDARY,
-                                            ),
-                                        ],
-                                        spacing=5,
-                                        tight=True,
-                                    ),
-                                    style=ft.ButtonStyle(mouse_cursor=ft.MouseCursor.CLICK),
+                                link_button(
+                                    "Générer une autre playlist",
+                                    icon=ft.Icons.REFRESH_ROUNDED,
                                     on_click=self._handle_regenerate,
                                 ),
-                                ft.TextButton(
-                                    content=ft.Row(
-                                        [
-                                            ft.Icon(
-                                                ft.Icons.LIBRARY_MUSIC_OUTLINED,
-                                                size=15,
-                                                color=ObsidianColors.TEXT_SECONDARY,
-                                            ),
-                                            ft.Text(
-                                                "Changer de bibliothèque",
-                                                size=12,
-                                                color=ObsidianColors.TEXT_SECONDARY,
-                                            ),
-                                        ],
-                                        spacing=5,
-                                        tight=True,
-                                    ),
-                                    style=ft.ButtonStyle(mouse_cursor=ft.MouseCursor.CLICK),
+                                link_button(
+                                    "Changer de bibliothèque",
+                                    icon=ft.Icons.LIBRARY_MUSIC_OUTLINED,
                                     on_click=self._handle_change_library,
                                 ),
                             ],
                             spacing=6,
                         ),
-                        ft.TextButton(
-                            content="Fermer",
-                            style=ft.ButtonStyle(
-                                color={
-                                    ft.ControlState.DEFAULT: ObsidianColors.TEXT_MUTED,
-                                    ft.ControlState.HOVERED: ObsidianColors.TEXT_PRIMARY,
-                                },
-                                mouse_cursor=ft.MouseCursor.CLICK,
-                            ),
-                            on_click=self._handle_close,
-                        ),
+                        link_button("Fermer", on_click=self._handle_close),
                     ],
                     alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
                 )
             ],
             actions_alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
-            bgcolor=ObsidianColors.SURFACE_DARK,
+            bgcolor=ft.Colors.SURFACE_CONTAINER,
             shape=ft.RoundedRectangleBorder(radius=Radii.LG),
             on_dismiss=self._handle_close,
         )
@@ -496,13 +340,13 @@ class ResultDialog(ft.AlertDialog):
                                 f"#{i:02d}",
                                 size=11,
                                 weight=ft.FontWeight.BOLD,
-                                color=ObsidianColors.ACCENT_CYAN,
+                                color=ft.Colors.PRIMARY,
                                 width=28,
                             ),
                             ft.Text(
                                 title,
                                 size=11,
-                                color=ObsidianColors.TEXT_PRIMARY,
+                                color=ft.Colors.ON_SURFACE,
                                 overflow=ft.TextOverflow.ELLIPSIS,
                                 expand=True,
                             ),
@@ -511,19 +355,19 @@ class ResultDialog(ft.AlertDialog):
                                     ft.Text(
                                         f"Score MMR : {mmr_str}" if mmr_str else "",
                                         size=10,
-                                        color=ObsidianColors.TEXT_MUTED,
+                                        color=ft.Colors.ON_SURFACE_VARIANT,
                                     ),
                                     ft.IconButton(
                                         icon=ft.Icons.PLAY_ARROW_ROUNDED,
                                         icon_size=16,
-                                        icon_color=ObsidianColors.TEXT_SECONDARY,
+                                        icon_color=ft.Colors.ON_SURFACE_VARIANT,
                                         tooltip="Écouter ce morceau",
                                         on_click=lambda _e, p=path: self._safe_dispatch(self._on_play_track, p),
                                     ),
                                     ft.IconButton(
                                         icon=ft.Icons.FOLDER_OPEN_ROUNDED,
                                         icon_size=16,
-                                        icon_color=ObsidianColors.TEXT_SECONDARY,
+                                        icon_color=ft.Colors.ON_SURFACE_VARIANT,
                                         tooltip="Afficher dans l'Explorateur",
                                         on_click=lambda _e, p=path: self._safe_dispatch(self._on_explore_track, p),
                                     ),
@@ -544,7 +388,7 @@ class ResultDialog(ft.AlertDialog):
                 ft.Text(
                     f"{self.count} morceau(x) inclus dans la playlist .m3u8",
                     size=11,
-                    color=ObsidianColors.TEXT_MUTED,
+                    color=ft.Colors.ON_SURFACE_VARIANT,
                 )
             )
 
@@ -552,7 +396,7 @@ class ResultDialog(ft.AlertDialog):
 
     def _toggle_tracks(self, _e=None) -> None:
         self._tracks_container.visible = not self._tracks_container.visible
-        self._toggle_tracks_icon.name = (
+        self._toggle_tracks_icon.icon = (
             ft.Icons.KEYBOARD_ARROW_UP_ROUNDED
             if self._tracks_container.visible
             else ft.Icons.KEYBOARD_ARROW_DOWN_ROUNDED

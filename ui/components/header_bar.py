@@ -1,5 +1,4 @@
 import flet as ft
-from ui.design_system.colors import ObsidianColors
 from ui.design_system.spacing import Radii, Spacing
 from core.state import app_state
 
@@ -8,28 +7,22 @@ class HeaderBar(ft.Container):
     """
     Header principal avec logo AIC, badges de télémétrie IA et commutateur de thème.
 
-    Surface and border colours delegate to the theme via ft.Colors so that they
-    adapt when the user toggles the theme.  Brand-specific colours (PRIMARY,
-    SUCCESS, badge backgrounds) remain explicit because they are semantic design
-    decisions of the Obsidian Horizon system, not generic Material roles.
-    Text colours for PRIMARY and body content are removed so ft inherits
-    on_surface from the active ColorScheme.  TEXT_MUTED is kept explicit because
-    it represents a deliberate typographic hierarchy tier with no M3 equivalent.
+    Les badges sont informatifs : ils restent neutres pour ne pas concurrencer les actions.
     """
 
     def __init__(self, on_theme_toggle=None):
         self.on_theme_toggle = on_theme_toggle
 
-        # Badges d'état IA — M3 adaptive containers + Cyan (#30C4EF) for Tech/DB
+        # Badges d'état IA
         self.onnx_badge = ft.Container(
             content=ft.Row(
                 [
-                    ft.Icon(ft.Icons.AUTO_AWESOME, size=14, color=ObsidianColors.SUCCESS),
+                    ft.Icon(ft.Icons.AUTO_AWESOME, size=14, color=ft.Colors.TERTIARY),
                     ft.Text(
                         "Musicnn ONNX",
                         size=12,
                         weight=ft.FontWeight.W_500,
-                        color=ft.Colors.ON_TERTIARY_CONTAINER,
+                        color=ft.Colors.ON_SURFACE_VARIANT,
                     ),
                 ],
                 spacing=6,
@@ -37,20 +30,20 @@ class HeaderBar(ft.Container):
             ),
             padding=ft.Padding.symmetric(horizontal=10, vertical=4),
             border_radius=Radii.FULL,
-            bgcolor=ft.Colors.TERTIARY_CONTAINER,
+            bgcolor=ft.Colors.SURFACE_CONTAINER_HIGH,
         )
 
         self.db_text = ft.Text(
             "LanceDB Active",
             size=12,
             weight=ft.FontWeight.W_500,
-            color=ft.Colors.ON_SECONDARY_CONTAINER,
+            color=ft.Colors.ON_SURFACE_VARIANT,
         )
 
         self.db_badge = ft.Container(
             content=ft.Row(
                 [
-                    ft.Icon(ft.Icons.STORAGE, size=14, color=ObsidianColors.ACCENT_CYAN),
+                    ft.Icon(ft.Icons.STORAGE, size=14, color=ft.Colors.ON_SURFACE_VARIANT),
                     self.db_text,
                 ],
                 spacing=6,
@@ -58,7 +51,7 @@ class HeaderBar(ft.Container):
             ),
             padding=ft.Padding.symmetric(horizontal=10, vertical=4),
             border_radius=Radii.FULL,
-            bgcolor=ft.Colors.SECONDARY_CONTAINER,
+            bgcolor=ft.Colors.SURFACE_CONTAINER_HIGH,
         )
 
         super().__init__(
@@ -71,7 +64,7 @@ class HeaderBar(ft.Container):
                                 content=ft.Icon(
                                     ft.Icons.GRAPHIC_EQ,
                                     size=22,
-                                    color=ObsidianColors.ACCENT_CYAN,  # Brand Cyan for AI structure logo
+                                    color=ft.Colors.PRIMARY,
                                 ),
                                 padding=8,
                                 border_radius=Radii.SM,
@@ -123,8 +116,8 @@ class HeaderBar(ft.Container):
                 vertical_alignment=ft.CrossAxisAlignment.CENTER,
             ),
             padding=ft.Padding.symmetric(horizontal=Spacing.LG, vertical=Spacing.MD),
-            bgcolor=ft.Colors.SURFACE_CONTAINER,  # = ObsidianColors.SURFACE_DARK via ColorScheme
-            border=ft.Border.only(bottom=ft.BorderSide(1, ft.Colors.OUTLINE)),  # = BORDER_DARK via ColorScheme
+            bgcolor=ft.Colors.SURFACE_CONTAINER,
+            border=ft.Border.only(bottom=ft.BorderSide(1, ft.Colors.OUTLINE)),
         )
 
     def update_telemetry(self):

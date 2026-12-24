@@ -12,6 +12,7 @@ from domain.session import MIN_WINDOW_HEIGHT, MIN_WINDOW_WIDTH
 from repositories.session_repository import SessionRepository
 from services.ai_engine_service import AIEngineService
 from services.database_service import DatabaseService
+from ui.components.buttons import danger_button, secondary_button
 from ui.components.result_dialog import ResultDialog
 from ui.components.splash_screen import SplashScreen
 from ui.design_system import get_dark_theme, get_light_theme
@@ -122,12 +123,12 @@ def main(page: ft.Page) -> None:
             snack = ft.SnackBar(
                 content=ft.Text(
                     message,
-                    color=ObsidianColors.TEXT_WHITE if is_error else ObsidianColors.BG_DARK,
+                    color=ObsidianColors.TEXT_WHITE if is_error else ft.Colors.ON_INVERSE_SURFACE,
                 ),
-                bgcolor=ObsidianColors.ERROR_BG if is_error else ObsidianColors.PRIMARY,
+                bgcolor=ObsidianColors.ERROR_BG if is_error else ft.Colors.INVERSE_SURFACE,
                 duration=duration,
                 show_close_icon=True,
-                close_icon_color=ObsidianColors.TEXT_WHITE if is_error else ObsidianColors.BG_DARK,
+                close_icon_color=ObsidianColors.TEXT_WHITE if is_error else ft.Colors.ON_INVERSE_SURFACE,
             )
             page.overlay.clear()
             page.overlay.append(snack)
@@ -256,12 +257,8 @@ def main(page: ft.Page) -> None:
                         "Cette action est irréversible. Vos fichiers audio ne sont pas supprimés."
                     ),
                     actions=[
-                        ft.TextButton(content="Annuler", on_click=lambda _e: page.pop_dialog()),
-                        ft.FilledButton(
-                            content="Réinitialiser",
-                            style=ft.ButtonStyle(bgcolor=ObsidianColors.ERROR_BG, color=ObsidianColors.TEXT_WHITE),
-                            on_click=_confirm,
-                        ),
+                        secondary_button("Annuler", on_click=lambda _e: page.pop_dialog()),
+                        danger_button("Réinitialiser", on_click=_confirm),
                     ],
                 )
             )

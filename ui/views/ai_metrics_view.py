@@ -1,5 +1,4 @@
 import flet as ft
-from ui.design_system.colors import ObsidianColors
 from ui.design_system.spacing import Radii, Spacing
 from core.state import app_state
 
@@ -38,19 +37,19 @@ class AIMetricsView(ft.Container):
                                 "Modèle ONNX",
                                 "MusiCNN (16kHz)",
                                 ft.Icons.AUTO_AWESOME,
-                                ObsidianColors.SUCCESS,
+                                ft.Colors.TERTIARY,
                             ),
                             self._build_card(
                                 "Base Vectorielle",
                                 "LanceDB Active",
                                 ft.Icons.STORAGE,
-                                ObsidianColors.ACCENT_CYAN,  # Brand Cyan for Vector DB
+                                ft.Colors.PRIMARY,
                             ),
                             self._build_card(
                                 "Embeddings en Cache",
                                 f"{app_state.total_embeddings_in_db} morceaux",
                                 ft.Icons.GRID_VIEW,
-                                ObsidianColors.ACCENT_CYAN,  # Brand Cyan for AI Cache
+                                ft.Colors.PRIMARY,
                             ),
                         ],
                         spacing=Spacing.MD,
@@ -110,11 +109,11 @@ class AIMetricsView(ft.Container):
         async def _copy_and_toast() -> None:
             await self.clipboard.set(logs_text)
             snack = ft.SnackBar(
-                content=ft.Text("Journaux copiés dans le presse-papier !", color=ObsidianColors.BG_DARK),
-                bgcolor=ObsidianColors.PRIMARY,
+                content=ft.Text("Journaux copiés dans le presse-papier !", color=ft.Colors.ON_INVERSE_SURFACE),
+                bgcolor=ft.Colors.INVERSE_SURFACE,
                 duration=3000,
                 show_close_icon=True,
-                close_icon_color=ObsidianColors.BG_DARK,
+                close_icon_color=ft.Colors.ON_INVERSE_SURFACE,
             )
             page.overlay.clear()
             page.overlay.append(snack)
@@ -169,7 +168,7 @@ class AIMetricsView(ft.Container):
                                 log.action_type,
                                 size=11,
                                 weight=ft.FontWeight.BOLD,
-                                color=ObsidianColors.ACCENT_CYAN,  # Brand Cyan for AI engine log tag
+                                color=ft.Colors.PRIMARY,
                             ),
                             ft.Text(
                                 log.description,

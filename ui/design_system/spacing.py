@@ -13,6 +13,7 @@ class Spacing:
 
 
 class Radii:
+    BUTTON = 8
     SM = 6  # Petits boutons, chips
     MD = 10  # Cartes d'items, champs de saisie
     LG = 14  # Zone d'import, grands conteneurs

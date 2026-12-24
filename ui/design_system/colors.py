@@ -1,63 +1,54 @@
 """
-Design tokens — AIC / Obsidian Horizon official color palette.
-Source de vérité unique dérivée de l'identité visuelle officielle du logo AIC.
+Couleurs d'AIC, tirées du logo : la structure du A en cyan, l'onde sonore en orange.
 
-Identité graphique AIC :
-- Brand Primary (Audio Resonance / Onde) : #FE8F40 (Orange Solaire / Ambre chaud)
-- Brand Accent (Intelligence IA / Structure) : #30C4EF (Cyan Électrique / Bleu Tech)
-- Deep Space Surfaces (Studio Offline)      : #0F1117 / #161922 / #1E2330
+Une couleur, un rôle :
+- Orange : la musique. Le bouton principal, les likes et l'analyse en cours.
+- Cyan   : l'interface. Navigation, sélection, champs actifs, curseurs et liens.
+- Vert et rouge : seulement pour dire qu'un état est bon ou qu'il y a une erreur.
+
+Les composants n'utilisent pas ces valeurs directement mais les rôles du thème (ft.Colors.*, voir
+theme.py), qui changent entre le mode clair et le mode sombre. Exceptions : ce qui est identique
+dans les deux modes (boutons pleins, écran de démarrage).
 """
 
 
 class ObsidianColors:
-    # ── Backgrounds & surfaces (Obsidian Dark Space) ──────────────────────────
-    BG_DARK = "#0F1117"  # Fond principal de l'application
-    SURFACE_DARK = "#161922"  # Surface des cartes et conteneurs
-    SURFACE_ELEVATED = "#1E2330"  # Dialogs, popovers, badges élevés
-    SURFACE_HOVER = "#242A3A"  # État survolé (hover) des items
+    # ── Couleurs du logo, identiques en clair et en sombre ────────────────────
+    ORANGE = "#FE8F40"
+    ORANGE_HOVER = "#FFA05C"
+    ON_ORANGE = "#0F1117"  # 8,4:1 sur l'orange
+    CYAN = "#30C4EF"
 
-    # ── Bordures & séparateurs ────────────────────────────────────────────────
-    BORDER_DARK = "#2A3042"  # Lignes de séparation et bordures subtiles
+    # ── Mode sombre ───────────────────────────────────────────────────────────
+    BG_DARK = "#0F1117"  # Fond de l'application
+    SURFACE_DARK = "#161922"  # Barres, cartes, dialogues
+    SURFACE_ELEVATED = "#1E2330"  # Badges, boutons désactivés
+    BORDER_DARK = "#2A3042"
+    CYAN_CONTAINER = "#0B2F3B"  # Élément sélectionné
+    ORANGE_CONTAINER = "#3E2412"
+    SUCCESS = "#10B981"
+    SUCCESS_CONTAINER = "#064E3B"
+    ERROR = "#F87171"
+    TEXT_PRIMARY = "#F9FAFB"
+    TEXT_SECONDARY = "#9CA3AF"
 
-    # ── Identité de marque AIC — Primary Accent (Audio / Onde : #FE8F40) ──────
-    PRIMARY = "#FE8F40"  # Ambre Audio Solaire — Action principale / Onde
-    PRIMARY_HOVER = "#E57A2C"  # Survol ambre
-    PRIMARY_LIGHT = "#FFB27D"  # Surbrillance claire ambre
-    PRIMARY_GLOW = "#3E2412"  # Fond de badge ambre
+    # ── Mode clair : versions foncées, lisibles sur fond blanc ────────────────
+    LIGHT_BG = "#F6F7F9"
+    LIGHT_SURFACE = "#FFFFFF"
+    LIGHT_SURFACE_ELEVATED = "#EDEFF3"
+    LIGHT_BORDER = "#C9CFD9"
+    LIGHT_CYAN = "#0A7396"
+    LIGHT_CYAN_CONTAINER = "#D5F0F9"
+    LIGHT_ORANGE = "#B04A08"
+    LIGHT_ORANGE_CONTAINER = "#FFE3CE"
+    LIGHT_SUCCESS = "#047857"
+    LIGHT_SUCCESS_CONTAINER = "#BBF7D0"
+    LIGHT_ERROR = "#B91C1C"
+    LIGHT_TEXT_PRIMARY = "#14171F"
+    LIGHT_TEXT_SECONDARY = "#566070"
 
-    # ── Identité de marque AIC — Secondary Accent (IA / Cyan : #30C4EF) ────────
-    ACCENT_CYAN = "#30C4EF"  # Cyan Électrique IA — Métriques / Intelligence
-    ACCENT_CYAN_HOVER = "#1EB2DD"  # Survol cyan
-    ACCENT_CYAN_LIGHT = "#8FE2F7"  # Surbrillance cyan
-    ACCENT_CYAN_GLOW = "#0B2F3B"  # Fond de badge cyan
-
-    # Alias rétrocompatible & sémantique
-    SECONDARY = ACCENT_CYAN
-
-    # ── Retours sémantiques ───────────────────────────────────────────────────
-    SUCCESS = "#10B981"  # Émeraude — prêt / validé
-    SUCCESS_BG = "#064E3B"  # Fond de badge success
-    INFO = ACCENT_CYAN  # Cyan électrique — notifications d'information
-    WARNING = PRIMARY  # Ambre solaire — alerte
-    WARNING_BG = PRIMARY_GLOW  # Fond d'alerte ambre
-    ERROR = "#EF4444"  # Rouge éco-système — erreur / destructif
-    ERROR_BG = "#B91C1C"  # Fond de toast d'erreur
-
-    # ── Typographie ───────────────────────────────────────────────────────────
-    TEXT_PRIMARY = "#F9FAFB"  # Blanc chaud à fort contraste
-    TEXT_SECONDARY = "#9CA3AF"  # Gris ardoise (sous-titres)
-    TEXT_MUTED = "#6B7280"  # Gris acier (métadonnées)
-    TEXT_DISABLED = "#4B5563"  # État désactivé
-    TEXT_ON_PRIMARY = "#0F1117"  # Texte sombre sur fond ambre (8.79:1)
-    TEXT_WHITE = "#FFFFFF"  # Blanc pur (toasts et contrastes élevés)
-
-    # ── Éléments décoratifs ───────────────────────────────────────────────────
-    HEART_RED = "#F43F5E"  # Icône de morceau liké
-
-    # ── Aliases Material Design 3 (Mapping Theme Flet) ────────────────────────
-    ON_PRIMARY = BG_DARK
-    ON_SURFACE = TEXT_PRIMARY
-    ON_ERROR = TEXT_PRIMARY
-    OUTLINE = BORDER_DARK
-    SURFACE_CONTAINER = SURFACE_DARK
-    SURFACE_CONTAINER_HIGH = SURFACE_ELEVATED
+    # ── Messages et actions irréversibles, identiques dans les deux modes ─────
+    ERROR_BG = "#B91C1C"
+    ERROR_HOVER = "#991B1B"
+    TEXT_WHITE = "#FFFFFF"
+    TEXT_MUTED = "#8B93A1"  # Sous-titre de l'écran de démarrage
