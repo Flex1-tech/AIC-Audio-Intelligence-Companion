@@ -8,6 +8,8 @@ import flet as ft
 from core.state import app_state
 from controllers.library_controller import LibraryController
 from controllers.recommendation_controller import RecommendationController
+from domain.session import MIN_WINDOW_HEIGHT, MIN_WINDOW_WIDTH
+from repositories.session_repository import SessionRepository
 from services.ai_engine_service import AIEngineService
 from services.database_service import DatabaseService
 from ui.components.result_dialog import ResultDialog
@@ -37,6 +39,20 @@ except Exception:
     pass  # Fallback silencieux : Numba utilisera le répertoire par défaut
 
 
+_session_repository = None
+
+
+def _restore_session_once() -> None:
+    """Recharge la bibliothèque et active la sauvegarde automatique, une seule fois par processus."""
+    global _session_repository
+    # Les captures d'écran automatisées ne doivent ni montrer ni modifier la vraie bibliothèque.
+    if _session_repository is not None or os.environ.get("AIC_CAPTURE_MODE") == "1":
+        return
+    _session_repository = SessionRepository(app_state)
+    _session_repository.load()
+    _session_repository.start_autosave()
+
+
 def _handle_uncaught_exception(exc_type, exc_value, exc_traceback):
     """Hook enrichi : log via le logger ET via write_crash_log."""
     if issubclass(exc_type, KeyboardInterrupt):
@@ -64,6 +80,8 @@ threading.excepthook = _handle_thread_exception
 def main(page: ft.Page) -> None:
     """Initialise la page Flet, les services et les événements UI."""
     try:
+        _restore_session_once()
+
         page.title = "AIC — Audio Intelligence Companion"
         page.bgcolor = ObsidianColors.BG_DARK  # Dark background during splash
         page.theme_mode = ft.ThemeMode.DARK
@@ -90,10 +108,17 @@ def main(page: ft.Page) -> None:
 
         page.theme = get_light_theme()
         page.dark_theme = get_dark_theme()
-        page.window.width = app_state.session.window_width
-        page.window.height = app_state.session.window_height
-        page.window.min_width = 850
-        page.window.min_height = 600
+        page.window.min_width = MIN_WINDOW_WIDTH
+        page.window.min_height = MIN_WINDOW_HEIGHT
+
+        def handle_window_event(e) -> None:
+            if e.type == ft.WindowEventType.RESIZED and not page.window.maximized and not page.window.full_screen:
+                width, height = int(page.window.width or 0), int(page.window.height or 0)
+                if width >= MIN_WINDOW_WIDTH and height >= MIN_WINDOW_HEIGHT:
+                    app_state.session.window_width = width
+                    app_state.session.window_height = height
+
+        page.window.on_event = handle_window_event
         page.padding = 0
 
         ai_service = AIEngineService()
@@ -218,15 +243,37 @@ def main(page: ft.Page) -> None:
             if app_state.library.total_tracks_count == 0:
                 _show_toast("La bibliothèque est déjà vide.", is_error=False)
                 return
-            library_controller.reset_library()
-            _show_toast("Bibliothèque réinitialisée.")
+
+            def _confirm(_e) -> None:
+                page.pop_dialog()
+                library_controller.reset_library()
+                _show_toast("Bibliothèque réinitialisée.")
+
+            page.show_dialog(
+                ft.AlertDialog(
+                    modal=True,
+                    title=ft.Text("Réinitialiser la bibliothèque ?"),
+                    content=ft.Text(
+                        f"{app_state.library.total_tracks_count} morceau(x) et "
+                        f"{app_state.library.liked_tracks_count} like(s) seront retirés d'AIC. "
+                        "Cette action est irréversible. Vos fichiers audio ne sont pas supprimés."
+                    ),
+                    actions=[
+                        ft.TextButton(content="Annuler", on_click=lambda _e: page.pop_dialog()),
+                        ft.FilledButton(
+                            content="Réinitialiser",
+                            style=ft.ButtonStyle(bgcolor=ObsidianColors.ERROR_BG, color=ObsidianColors.TEXT_WHITE),
+                            on_click=_confirm,
+                        ),
+                    ],
+                )
+            )
 
         def handle_theme_toggle(_e) -> None:
-            current_mode = page.theme_mode
-            if current_mode == ft.ThemeMode.DARK:
-                new_mode = ft.ThemeMode.LIGHT
-            else:
-                new_mode = ft.ThemeMode.DARK
+            is_dark = page.theme_mode == ft.ThemeMode.DARK or (
+                page.theme_mode == ft.ThemeMode.SYSTEM and page.platform_brightness == ft.Brightness.DARK
+            )
+            new_mode = ft.ThemeMode.LIGHT if is_dark else ft.ThemeMode.DARK
             page.theme_mode = new_mode
             page.bgcolor = ft.Colors.SURFACE
             app_state.session.theme_mode = "light" if new_mode == ft.ThemeMode.LIGHT else "dark"
@@ -435,7 +482,7 @@ def main(page: ft.Page) -> None:
                 if splash_screen in root_stack.controls:
                     root_stack.controls.remove(splash_screen)
                     logger.info("SPLASH: REMOVED")
-                page.theme_mode = ft.ThemeMode.SYSTEM
+                page.theme_mode = ft.ThemeMode(app_state.session.theme_mode)
                 page.bgcolor = ft.Colors.SURFACE
                 root_stack.update()
                 layout.update_all()
@@ -485,6 +532,11 @@ def main(page: ft.Page) -> None:
                 try:
                     if page.window:
                         await page.window.to_front()
+                        # Au démarrage, la fenêtre envoie sa taille par défaut et écraserait la nôtre :
+                        # on ne l'applique donc qu'une fois la fenêtre prête.
+                        page.window.width = app_state.session.window_width
+                        page.window.height = app_state.session.window_height
+                        page.update()
                 except Exception as focus_err:
                     logger.debug(f"window.to_front() non disponible sur cette plateforme : {focus_err}")
                 await splash_screen.start_animation_async()
